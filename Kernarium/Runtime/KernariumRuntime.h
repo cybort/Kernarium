@@ -23,6 +23,7 @@ extern "C" {
 enum {
     KERNARIUM_RUNTIME_GUEST_LINUX = 0,
     KERNARIUM_RUNTIME_GUEST_ANDROID = 1,
+    KERNARIUM_RUNTIME_GUEST_LINUX_X86_64 = 2,
 };
 
 /* The send_touch coordinates are absolute positions in the guest's

@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 
-if(NOT UML_APPLE_PLATFORM MATCHES "^ios" OR
+if(NOT UML_APPLE_PLATFORM MATCHES "^(ios|macos)$" OR
    NOT UML_BUILD_KERNEL_RUNNER OR NOT UML_BUILD_GPU OR
    NOT UML_BUILD_AUDIO OR NOT UML_BUILD_NETWORK_PROVIDER)
     message(FATAL_ERROR
-        "KernariumRuntime requires the iOS runner, GPU, audio, and network")
+        "KernariumRuntime requires the Apple runner, GPU, audio, and network")
 endif()
 
 if(NOT UML_ACTIVE_KERNEL_ARTIFACT_TARGET OR
@@ -23,8 +23,13 @@ if(_kernarium_artifact_family STREQUAL "android-6.18")
         KERNARIUM_RUNTIME_GUEST_ANDROID)
 elseif(_kernarium_artifact_family STREQUAL "mainline-6.18")
     set(KERNARIUM_RUNTIME_ANDROID_GUEST 0)
-    set(KERNARIUM_RUNTIME_GUEST_FLAVOR
-        KERNARIUM_RUNTIME_GUEST_LINUX)
+    if(UML_X86_64_USERSPACE_ONLY)
+        set(KERNARIUM_RUNTIME_GUEST_FLAVOR
+            KERNARIUM_RUNTIME_GUEST_LINUX_X86_64)
+    else()
+        set(KERNARIUM_RUNTIME_GUEST_FLAVOR
+            KERNARIUM_RUNTIME_GUEST_LINUX)
+    endif()
 else()
     message(FATAL_ERROR
         "KernariumRuntime requires the mainline-6.18 or Android 17 artifact")
@@ -38,6 +43,9 @@ set(KERNARIUM_KERNEL_PAGE_VARIANT 4K)
 if(KERNARIUM_RUNTIME_ANDROID_GUEST)
     set(KERNARIUM_RUNTIME_FRAMEWORK_NAME
         "KRuntime_Android_${KERNARIUM_KERNEL_RELEASE_COMPONENT}_${KERNARIUM_KERNEL_PAGE_VARIANT}")
+elseif(UML_X86_64_USERSPACE_ONLY)
+    set(KERNARIUM_RUNTIME_FRAMEWORK_NAME
+        "KRuntime_x86_64_${KERNARIUM_KERNEL_RELEASE_COMPONENT}_${KERNARIUM_KERNEL_PAGE_VARIANT}")
 else()
     set(KERNARIUM_RUNTIME_FRAMEWORK_NAME
         "KRuntime_${KERNARIUM_KERNEL_RELEASE_COMPONENT}_${KERNARIUM_KERNEL_PAGE_VARIANT}")
@@ -131,8 +139,12 @@ target_link_libraries(KernariumRuntime PRIVATE
     UML::NetworkProvider
     "-framework Foundation"
     "-framework Metal"
-    "-framework MetalKit"
-    "-framework UIKit")
+    "-framework MetalKit")
+if(UML_TARGET_MACOS)
+    target_link_libraries(KernariumRuntime PRIVATE "-framework AppKit")
+else()
+    target_link_libraries(KernariumRuntime PRIVATE "-framework UIKit")
+endif()
 # Only an Android guest has cameras (KernariumCamera.hpp). The source library
 # carries the device library with it.
 if(KERNARIUM_RUNTIME_ANDROID_GUEST)
@@ -158,7 +170,11 @@ target_link_options(KernariumRuntime PRIVATE
 # boots its own ramdisk.
 if(NOT KERNARIUM_RUNTIME_ANDROID_GUEST)
     include("${PROJECT_SOURCE_DIR}/tools/rootfs/boot-ramdisk/BootBase.cmake")
-    uml_select_boot_base(aarch64 _kernarium_boot_base)
+    if(UML_X86_64_USERSPACE_ONLY)
+        uml_select_boot_base(x86_64 _kernarium_boot_base)
+    else()
+        uml_select_boot_base(aarch64 _kernarium_boot_base)
+    endif()
     set(_kernarium_boot_init
         "${PROJECT_SOURCE_DIR}/tools/rootfs/boot-ramdisk/init")
     target_link_options(KernariumRuntime PRIVATE
@@ -170,7 +186,9 @@ endif()
 add_dependencies(KernariumRuntime
     "${UML_ACTIVE_KERNEL_ARTIFACT_TARGET}"
     uml_dependency_prefix_verify)
-add_dependencies(KernariumRuntime uml_ios_network_prefix_verify)
+if(NOT UML_TARGET_MACOS)
+    add_dependencies(KernariumRuntime uml_ios_network_prefix_verify)
+endif()
 set_property(TARGET KernariumRuntime APPEND PROPERTY LINK_DEPENDS
     "${_kernarium_kernel_image}")
 # The framework's Info.plist (Info.plist.in) names and versions it, as App
@@ -193,13 +211,20 @@ if(NOT CMAKE_OSX_DEPLOYMENT_TARGET)
     message(FATAL_ERROR
         "KernariumRuntime needs the Apple deployment target for its Info.plist")
 endif()
+if(UML_TARGET_MACOS)
+    set(KERNARIUM_MIN_OS_KEY "LSMinimumSystemVersion")
+    set(_kernarium_install_rpath "@loader_path/../../..")
+else()
+    set(KERNARIUM_MIN_OS_KEY "MinimumOSVersion")
+    set(_kernarium_install_rpath "@loader_path/..")
+endif()
 
 set_target_properties(KernariumRuntime PROPERTIES
     OUTPUT_NAME "${KERNARIUM_RUNTIME_FRAMEWORK_NAME}"
     FRAMEWORK TRUE
     FRAMEWORK_VERSION A
     BUILD_WITH_INSTALL_RPATH TRUE
-    INSTALL_RPATH "@loader_path/.."
+    INSTALL_RPATH "${_kernarium_install_rpath}"
     INSTALL_RPATH_USE_LINK_PATH FALSE
     MACOSX_FRAMEWORK_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/Info.plist.in"
     MACOSX_FRAMEWORK_BUNDLE_NAME "${KERNARIUM_RUNTIME_FRAMEWORK_NAME}"
@@ -218,14 +243,28 @@ configure_file(
     "${CMAKE_CURRENT_BINARY_DIR}/module.modulemap"
     @ONLY)
 
-add_custom_command(TARGET KernariumRuntime POST_BUILD
-    COMMAND "${CMAKE_COMMAND}" -E make_directory
-        "$<TARGET_BUNDLE_DIR:KernariumRuntime>/Modules"
-    COMMAND "${CMAKE_COMMAND}" -E copy_if_different
-        "${CMAKE_CURRENT_BINARY_DIR}/module.modulemap"
-        "$<TARGET_BUNDLE_DIR:KernariumRuntime>/Modules/module.modulemap"
-    COMMENT "Installing the versioned Kernarium runtime module map"
-    VERBATIM)
+if(UML_TARGET_MACOS)
+    add_custom_command(TARGET KernariumRuntime POST_BUILD
+        COMMAND "${CMAKE_COMMAND}" -E make_directory
+            "$<TARGET_BUNDLE_DIR:KernariumRuntime>/Versions/A/Modules"
+        COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+            "${CMAKE_CURRENT_BINARY_DIR}/module.modulemap"
+            "$<TARGET_BUNDLE_DIR:KernariumRuntime>/Versions/A/Modules/module.modulemap"
+        COMMAND "${CMAKE_COMMAND}" -E create_symlink
+            "Versions/Current/Modules"
+            "$<TARGET_BUNDLE_DIR:KernariumRuntime>/Modules"
+        COMMENT "Installing the versioned Kernarium runtime module map"
+        VERBATIM)
+else()
+    add_custom_command(TARGET KernariumRuntime POST_BUILD
+        COMMAND "${CMAKE_COMMAND}" -E make_directory
+            "$<TARGET_BUNDLE_DIR:KernariumRuntime>/Modules"
+        COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+            "${CMAKE_CURRENT_BINARY_DIR}/module.modulemap"
+            "$<TARGET_BUNDLE_DIR:KernariumRuntime>/Modules/module.modulemap"
+        COMMENT "Installing the versioned Kernarium runtime module map"
+        VERBATIM)
+endif()
 
 # The dSYM, and only the dSYM, also names the kernel's functions at their place
 # in the __TEXT,__uml_elf section: the runtime moves a panic's kernel frames

@@ -2269,6 +2269,16 @@ std::size_t readyJitCacheBudget(
 {
     const std::size_t memory =
         static_cast<std::size_t>(guestMemoryMiB) * mebibyte;
+#if TARGET_OS_OSX
+    if (uml::runtime::execution_engine_available(
+            uml::runtime::ExecutionEngine::jit))
+        return uml::runtime::jit_cache_budget_for(
+            memory, guestProcessorCount);
+    std::puts(
+        "Kernarium: running on gadgets, not the JIT: "
+        "this runtime has no JIT engine");
+    return 0;
+#else
     const char* reason = nullptr;
     switch (uml::runtime::prepare_jit_memory(
         memory, guestProcessorCount,
@@ -2292,6 +2302,7 @@ std::size_t readyJitCacheBudget(
     std::printf(
         "Kernarium: running on gadgets, not the JIT: %s\n", reason);
     return 0;
+#endif
 }
 #endif
 
@@ -2365,9 +2376,14 @@ int runtimeRun(
             ? 1U : static_cast<uint32_t>(hostProcessorCount);
         /* The sizes the settings offer, by the rule the loader answers them
          * with, and no others. */
+#if TARGET_OS_OSX
+        constexpr bool macosWindow = true;
+#else
+        const bool macosWindow = uml::platform::running_ios_app_on_macos();
+#endif
         const uint32_t guestMemoryCeilingMiB =
             uml::runtime::guest_memory::process_guest_memory_ceiling_mib(
-                uml::platform::running_ios_app_on_macos(),
+                macosWindow,
                 [NSProcessInfo processInfo].physicalMemory);
         if (guestProcessorCount == 0 ||
             guestProcessorCount > maximumGuestProcessorCount ||
@@ -3475,6 +3491,12 @@ int runtimePrepareJit(
     }
     if (guestMemoryMiB == 0 || guestProcessorCount == 0)
         return KERNARIUM_RUNTIME_JIT_FAILED;
+#if TARGET_OS_OSX
+    return uml::runtime::execution_engine_available(
+               uml::runtime::ExecutionEngine::jit)
+        ? KERNARIUM_RUNTIME_JIT_READY
+        : KERNARIUM_RUNTIME_JIT_UNSUPPORTED;
+#else
     switch (uml::runtime::prepare_jit_memory(
         static_cast<std::size_t>(guestMemoryMiB) * mebibyte,
         guestProcessorCount,
@@ -3491,6 +3513,7 @@ int runtimePrepareJit(
         break;
     }
     return KERNARIUM_RUNTIME_JIT_FAILED;
+#endif
 #endif
 }
 

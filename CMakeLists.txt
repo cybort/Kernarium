@@ -85,7 +85,7 @@ option(UML_BUILD_GPU "Build the host GPU/display provider" ${UML_TARGET_MACOS})
 option(UML_BUILD_AUDIO "Build the host Virtio Sound playback provider"
     ${UML_BUILD_GPU})
 option(UML_BUILD_KERNARIUM_RUNTIME
-    "Build the Kernarium application framework for iOS" OFF)
+    "Build the Kernarium application framework for iOS or macOS" OFF)
 if(UML_BUILD_KERNARIUM_RUNTIME)
     # The framework's dSYM needs debug information from its whole static
     # closure, including optimized Release objects.
@@ -231,7 +231,7 @@ set(UML_NATIVE_AUXILIARY_MAXIMUM 0x0000000100000000ULL)
 set(UML_NATIVE_VHOST_USER_SHMEM_RESERVATION 0x0000000040008000ULL)
 set(UML_NATIVE_STUB_PAGES 3)
 set(UML_SIGRETURN_TRAMPOLINE 0x00007fffffffff00ULL)
-if(UML_APPLE_PLATFORM MATCHES "^ios")
+if(UML_APPLE_PLATFORM MATCHES "^ios" OR UML_BUILD_KERNARIUM_RUNTIME)
     set(UML_SIGNED_KERNEL_CARRIER 1)
 else()
     set(UML_SIGNED_KERNEL_CARRIER 0)

@@ -251,6 +251,43 @@
       "cacheVariables": {
         "UML_KERNARIUM_AUTOMATION_HARNESS": true
       }
+    },
+    {
+      "name": "kernarium-macos",
+      "displayName": "Kernarium native macOS arm64 Linux runtime (4 KiB)",
+      "inherits": "macos-unit",
+      "binaryDir": "${sourceDir}/.build/kernarium-runtime-macos",
+      "cacheVariables": {
+        "UML_APPLE_PLATFORM": "macos",
+        "UML_BUILD_CLI": false,
+        "UML_BUILD_KERNEL_RUNNER": true,
+        "UML_BUILD_NETWORK_PROVIDER": true,
+        "UML_BUILD_GPU": true,
+        "UML_BUILD_AUDIO": true,
+        "UML_BUILD_KERNARIUM_RUNTIME": true,
+        "UML_BUILD_UNIT_TESTS": false,
+        "UML_BUILD_TOOLING_TESTS": false,
+        "UML_KERNEL_PRODUCT": "mainline-6.18"
+      }
+    },
+    {
+      "name": "kernarium-macos-x86_64",
+      "displayName": "Kernarium native macOS x86-64 Linux runtime with FEXCore JIT (4 KiB)",
+      "inherits": "kernarium-macos",
+      "binaryDir": "${sourceDir}/.build/kernarium-runtime-macos-x86_64",
+      "cacheVariables": {
+        "UML_MAINLINE_KERNEL_SLICE": "x86_64",
+        "UML_BUILD_X86_64_JIT": true
+      }
+    },
+    {
+      "name": "kernarium-macos-android",
+      "displayName": "Kernarium native macOS Android 17 runtime (4 KiB)",
+      "inherits": "kernarium-macos",
+      "binaryDir": "${sourceDir}/.build/kernarium-runtime-macos-android-4k",
+      "cacheVariables": {
+        "UML_KERNEL_PRODUCT": "android-17"
+      }
     }
   ],
   "buildPresets": [
@@ -367,6 +404,21 @@
     {
       "name": "kernarium-ios-simulator-android-automation",
       "configurePreset": "kernarium-ios-simulator-android-automation",
+      "targets": ["KernariumRuntime", "architecture-audit"]
+    },
+    {
+      "name": "kernarium-macos",
+      "configurePreset": "kernarium-macos",
+      "targets": ["KernariumRuntime", "architecture-audit"]
+    },
+    {
+      "name": "kernarium-macos-x86_64",
+      "configurePreset": "kernarium-macos-x86_64",
+      "targets": ["KernariumRuntime", "architecture-audit"]
+    },
+    {
+      "name": "kernarium-macos-android",
+      "configurePreset": "kernarium-macos-android",
       "targets": ["KernariumRuntime", "architecture-audit"]
     }
   ],
