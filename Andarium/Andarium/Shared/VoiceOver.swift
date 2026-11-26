@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#if os(iOS)
 import UIKit
 
 /// What Andarium tells VoiceOver of its own accord: a new screen, an operation
@@ -54,3 +55,45 @@ enum VoiceOver {
         UIAccessibility.post(notification: .screenChanged, argument: text)
     }
 }
+#elseif os(macOS)
+import AppKit
+
+enum UIAccessibilityPriority {
+    case high
+    case `default`
+    case low
+}
+
+@MainActor
+enum VoiceOver {
+    static func announce(_ text: String, queued: Bool = false, priority: UIAccessibilityPriority? = nil) {
+        guard NSWorkspace.shared.isVoiceOverEnabled else { return }
+        let level: NSAccessibilityPriorityLevel = switch priority {
+        case .high?: .high
+        case .low?: .low
+        default: .medium
+        }
+        let info: [NSAccessibility.NotificationUserInfoKey: Any] = [
+            .announcement: text,
+            .priority: level.rawValue,
+        ]
+        if let app = NSApp {
+            NSAccessibility.post(element: app, notification: .announcementRequested, userInfo: info)
+        }
+    }
+
+    static func announce(
+        _ text: String, queued: Bool = false, priority: UIAccessibilityPriority? = nil,
+        finished: @escaping @MainActor @Sendable (Bool) -> Void
+    ) {
+        guard NSWorkspace.shared.isVoiceOverEnabled else { return }
+        announce(text, queued: queued, priority: priority)
+        finished(true)
+    }
+
+    static func screenChanged(_ text: String? = nil) {
+        guard NSWorkspace.shared.isVoiceOverEnabled else { return }
+        if let text { announce(text) }
+    }
+}
+#endif

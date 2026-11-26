@@ -3,7 +3,11 @@
 #if APP_REVIEW
 
 import StoreKit
+#if os(iOS)
 import UIKit
+#elseif os(macOS)
+import AppKit
+#endif
 
 /// What the rating prompt asks of the system and the device, in one place a
 /// test replaces. The system's own prompt is the only thing it shows; it has no
@@ -20,7 +24,7 @@ struct ReviewAskServices {
     /// application does not look.
     var request: @MainActor () -> Void = { ReviewAskServices.requestInForegroundScene() }
     /// The scene is the foreground, active one.
-    var sceneActive: @MainActor () -> Bool = { UIApplication.shared.applicationState == .active }
+    var sceneActive: @MainActor () -> Bool = { PlatformApplication.isActive }
     /// Something is presented over Home by UIKit (a sheet, an alert, the
     /// share sheet), which the model does not know of.
     var presenting: @MainActor () -> Bool = { ReviewAskServices.uikitPresenting() }
@@ -40,16 +44,26 @@ struct ReviewAskServices {
 
     @MainActor
     static func requestInForegroundScene() {
+        #if os(iOS)
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
         guard let scene = scenes.first(where: { $0.activationState == .foregroundActive }) else { return }
         AppStore.requestReview(in: scene)
+        #elseif os(macOS)
+        if let controller = NSApp?.keyWindow?.contentViewController ?? NSApp?.mainWindow?.contentViewController {
+            AppStore.requestReview(in: controller)
+        }
+        #endif
     }
 
     @MainActor
     static func uikitPresenting() -> Bool {
+        #if os(iOS)
         UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
             .flatMap(\.windows)
             .contains { $0.rootViewController?.presentedViewController != nil }
+        #elseif os(macOS)
+        NSApp?.windows.contains { !($0.sheets.isEmpty) } ?? false
+        #endif
     }
 }
 

@@ -97,7 +97,7 @@ struct SendFeedbackSheet: View {
             .background(Color(.systemBackground))
             .safeAreaBar(edge: .bottom) { bar }
             .navigationTitle(Text("Send feedback", tableName: "Feedback"))
-            .navigationBarTitleDisplayMode(.inline)
+            .inlineNavigationTitleDisplayMode()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(Words.cancel, systemImage: "xmark", role: .cancel, action: cancel)
@@ -404,7 +404,7 @@ struct SendFeedbackSheet: View {
     private func picture(_ attachment: SendFeedbackAttachment) -> some View {
         if let image = model.thumbnails[attachment.id] {
             ZStack {
-                Image(uiImage: image)
+                Image(platformImage: image)
                     .resizable()
                     .scaledToFill()
                 if attachment.kind == .video {

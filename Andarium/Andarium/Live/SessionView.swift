@@ -15,10 +15,12 @@ struct SessionView: View {
         content
             // The text message bar, over Android and above the keyboard.
             .overlay(alignment: .bottom) { TextMessageBarOverlay() }
-            .statusBarHidden(true)
+            .iosOnlyStatusBarHidden(true)
+            #if os(iOS)
             // The system honours the bottom edge's deferral only while the
             // home indicator is visible: with it hidden, one swipe goes Home.
             .persistentSystemOverlays(.visible)
+            #endif
             // The model knows Settings is open, because the guest gives the
             // sheet the keys meanwhile (`GuestLayer`).
             .sessionSettings(isPresented: $model.sessionSettingsOpen, large: false, model: model)

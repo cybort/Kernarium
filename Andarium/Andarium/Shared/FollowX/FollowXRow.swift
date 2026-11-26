@@ -3,7 +3,11 @@
 #if FOLLOW_X
 
 import SwiftUI
+#if os(iOS)
 import UIKit
+#elseif os(macOS)
+import AppKit
+#endif
 
 /// The logo as a template image: the asset of the build's logo catalog
 /// (`XLogoLocal.xcassets`, linked to the ignored `Config/Local/x-logo.svg`, or
@@ -14,7 +18,8 @@ enum FollowXLogo {
     /// The logo drawn `height` points tall at `scale`, as a template image: it
     /// takes the colour of the text around it. An inline image in a `Text`
     /// keeps the size it has, so the row draws it at the text's size itself.
-    static func inlineImage(height: CGFloat, scale: CGFloat) -> UIImage? {
+    static func inlineImage(height: CGFloat, scale: CGFloat) -> PlatformImage? {
+        #if os(iOS)
         guard height > 0, let source = UIImage(named: assetName), source.size.height > 0 else { return nil }
         let size = CGSize(width: height * source.size.width / source.size.height, height: height)
         let format = UIGraphicsImageRendererFormat()
@@ -23,6 +28,16 @@ enum FollowXLogo {
             source.draw(in: CGRect(origin: .zero, size: size))
         }
         return drawn.withRenderingMode(.alwaysTemplate)
+        #elseif os(macOS)
+        guard height > 0, let source = NSImage(named: assetName), source.size.height > 0 else { return nil }
+        let size = NSSize(width: height * source.size.width / source.size.height, height: height)
+        let drawn = NSImage(size: size, flipped: false) { rect in
+            source.draw(in: rect)
+            return true
+        }
+        drawn.isTemplate = true
+        return drawn
+        #endif
     }
 }
 
@@ -47,7 +62,7 @@ struct FollowXTitle: View {
 
     var body: some View {
         if let logo = FollowXLogo.inlineImage(height: capHeight, scale: displayScale) {
-            Text("Follow developer on \(Image(uiImage: logo))", tableName: "FollowX")
+            Text("Follow developer on \(Image(platformImage: logo))", tableName: "FollowX")
         } else {
             Text(FollowXWords.accessibilityLabel)
         }

@@ -2,7 +2,11 @@
 
 import AndariumCore
 import Foundation
+#if os(iOS)
 import UIKit
+#elseif os(macOS)
+import AppKit
+#endif
 
 /// Where a bug report waits before it is shared: a folder of the temporary
 /// directory, so it is never in Documents (the harness's) and never in a
@@ -93,6 +97,7 @@ enum BugReportSharing {
     /// took them.
     @discardableResult
     static func present(_ files: [URL], completed: @escaping @MainActor (Bool) -> Void) -> Bool {
+        #if os(iOS)
         guard let root = rootViewController() else { return false }
         var top = root
         while let presented = top.presentedViewController, !presented.isBeingDismissed { top = presented }
@@ -107,12 +112,60 @@ enum BugReportSharing {
         }
         top.present(sheet, animated: true)
         return true
+        #elseif os(macOS)
+        guard !files.isEmpty else { return false }
+        if files.count == 1, let file = files.first {
+            let panel = NSSavePanel()
+            panel.nameFieldStringValue = file.lastPathComponent
+            let handle: (NSApplication.ModalResponse) -> Void = { response in
+                guard response == .OK, let destination = panel.url else {
+                    completed(false)
+                    return
+                }
+                try? FileManager.default.removeItem(at: destination)
+                let saved = (try? FileManager.default.copyItem(at: file, to: destination)) != nil
+                completed(saved)
+            }
+            if let window = NSApp?.keyWindow ?? NSApp?.mainWindow {
+                panel.beginSheetModal(for: window, completionHandler: handle)
+            } else {
+                handle(panel.runModal())
+            }
+            return true
+        }
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.canCreateDirectories = true
+        panel.prompt = "Save"
+        let handle: (NSApplication.ModalResponse) -> Void = { response in
+            guard response == .OK, let folder = panel.url else {
+                completed(false)
+                return
+            }
+            var ok = true
+            for file in files {
+                let destination = folder.appendingPathComponent(file.lastPathComponent)
+                try? FileManager.default.removeItem(at: destination)
+                if (try? FileManager.default.copyItem(at: file, to: destination)) == nil { ok = false }
+            }
+            completed(ok)
+        }
+        if let window = NSApp?.keyWindow ?? NSApp?.mainWindow {
+            panel.beginSheetModal(for: window, completionHandler: handle)
+        } else {
+            handle(panel.runModal())
+        }
+        return true
+        #endif
     }
 
+    #if os(iOS)
     private static func rootViewController() -> UIViewController? {
         let windows = UIApplication.shared.connectedScenes
             .compactMap { $0 as? UIWindowScene }
             .flatMap(\.windows)
         return (windows.first(where: \.isKeyWindow) ?? windows.first)?.rootViewController
     }
+    #endif
 }

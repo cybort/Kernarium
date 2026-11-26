@@ -2,7 +2,6 @@
 
 import AndariumCore
 import SwiftUI
-import UIKit
 
 /// The pictures of Android's apps the screens draw, read from the cache and
 /// kept until an icon arrives or the list changes. The most kept is a screen
@@ -12,21 +11,21 @@ import UIKit
 enum AndroidAppImages {
     static let mostKept = 120
     private static var revision = -1
-    private static let cache: NSCache<NSString, UIImage> = {
-        let cache = NSCache<NSString, UIImage>()
+    private static let cache: NSCache<NSString, PlatformImage> = {
+        let cache = NSCache<NSString, PlatformImage>()
         cache.countLimit = mostKept
         return cache
     }()
 
     /// The app's icon, or nil where the cache has none (the app declares no
     /// icon, or it has not arrived yet).
-    static func image(forID id: String, in state: AndroidAppsState) -> UIImage? {
+    static func image(forID id: String, in state: AndroidAppsState) -> PlatformImage? {
         if revision != state.iconRevision {
             cache.removeAllObjects()
             revision = state.iconRevision
         }
         if let image = cache.object(forKey: id as NSString) { return image }
-        guard let data = state.store.icon(forID: id), let image = UIImage(data: data) else { return nil }
+        guard let data = state.store.icon(forID: id), let image = PlatformImage(data: data) else { return nil }
         cache.setObject(image, forKey: id as NSString)
         return image
     }
@@ -60,7 +59,7 @@ struct AndroidAppIconView: View {
         let shape = RoundedRectangle(cornerRadius: size * 0.2237, style: .continuous)
         Group {
             if let image = AndroidAppImages.image(forID: id, in: model.androidApps) {
-                Image(uiImage: image)
+                Image(platformImage: image)
                     .resizable()
                     .interpolation(.high)
                     .scaledToFill()

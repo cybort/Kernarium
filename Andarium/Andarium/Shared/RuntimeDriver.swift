@@ -3,7 +3,9 @@
 import AndariumCore
 import Foundation
 #if FEEDBACK_MAIL
+#if os(iOS)
 import UIKit
+#endif
 #endif
 
 /// What the Cancel button of a long task does. Two are equal when they are the
@@ -263,7 +265,7 @@ protocol RuntimeDriver: AnyObject, OldAppsSource, AndroidAppsSource {
     /// The guest's display as the host presents it now, at the guest's own
     /// pixels and nothing of the application's screens over it; nil when no
     /// guest runs or the display is not there.
-    func captureGuestDisplay() -> UIImage?
+    func captureGuestDisplay() -> PlatformImage?
     /// Seconds the guest has run in this session; nil while none runs.
     func runningSeconds() -> Int?
     #endif
@@ -296,7 +298,7 @@ extension RuntimeDriver {
     func guestIdentifiers() -> GuestIdentifiers { .none }
     #if FEEDBACK_MAIL
     /// A driver with no display has no picture, and no run to time.
-    func captureGuestDisplay() -> UIImage? { nil }
+    func captureGuestDisplay() -> PlatformImage? { nil }
     func runningSeconds() -> Int? { nil }
     #endif
 }

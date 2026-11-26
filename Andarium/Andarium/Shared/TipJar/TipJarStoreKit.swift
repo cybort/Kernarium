@@ -3,7 +3,9 @@
 #if TIP_JAR
 
 import StoreKit
+#if os(iOS)
 import UIKit
+#endif
 
 /// The App Store itself: StoreKit 2 behind `TipJarStoreServices`. Four
 /// consumable products, bought one at a time; no account, no receipt, no server
@@ -44,6 +46,7 @@ nonisolated enum TipJarStoreKit {
             return .failed(Product.PurchaseError.productUnavailable.localizedDescription)
         }
         do {
+            #if os(iOS)
             let scene = UIApplication.shared.connectedScenes
                 .compactMap { $0 as? UIWindowScene }
                 .first { $0.activationState == .foregroundActive }
@@ -52,6 +55,9 @@ nonisolated enum TipJarStoreKit {
             } else {
                 try await product.purchase()
             }
+            #elseif os(macOS)
+            let result = try await product.purchase()
+            #endif
             switch result {
             case .success(let verification):
                 // The store took the payment; whether the signature check on

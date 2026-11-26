@@ -2,7 +2,11 @@
 
 import AndariumCore
 import Foundation
+#if os(iOS)
 import UIKit
+#elseif os(macOS)
+import AppKit
+#endif
 
 /// A mock guest's screen reader, for the preview, which has no runtime behind
 /// its screens. The application has none.
@@ -103,7 +107,13 @@ extension AppModel {
     func screenReaderBootFinished() {
         if voiceOverObserver == nil {
             voiceOverObserver = NotificationCenter.default.addObserver(
-                forName: UIAccessibility.voiceOverStatusDidChangeNotification, object: nil, queue: .main
+                forName: {
+                    #if os(iOS)
+                    UIAccessibility.voiceOverStatusDidChangeNotification
+                    #elseif os(macOS)
+                    NSWorkspace.accessibilityDisplayOptionsDidChangeNotification
+                    #endif
+                }(), object: nil, queue: .main
             ) { [weak self] _ in
                 MainActor.assumeIsolated { self?.voiceOverStatusChanged() }
             }

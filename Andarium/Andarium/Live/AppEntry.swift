@@ -5,7 +5,9 @@ import Foundation
 import Metal
 import os
 import TipKit
+#if os(iOS)
 import UIKit
+#endif
 
 /// The device application's entry: the guest on disk, this device and the
 /// system Andarium carries, and what a harness launch asks for in the
@@ -151,8 +153,12 @@ struct AppEntry {
         )
         // An iPhone's guest follows the device's orientation; a harness launch
         // may state it for another device (an App Store build states nothing).
+        #if os(iOS)
         model.followsDeviceOrientation = launch.followsDeviceOrientation
             ?? (UIDevice.current.userInterfaceIdiom == .phone)
+        #elseif os(macOS)
+        model.followsDeviceOrientation = launch.followsDeviceOrientation ?? false
+        #endif
         #if !APP_STORE && !targetEnvironment(simulator)
         // A development build on a device can run the guest on the JIT engine
         // when a debugger prepares its memory.
@@ -472,6 +478,12 @@ struct AppEntry {
         let info = ProcessInfo.processInfo
         let name: String
         let idiom: HostDevice.Idiom
+        let supportsPointer: Bool
+        #if os(macOS)
+        name = "Mac"
+        idiom = .mac
+        supportsPointer = true
+        #else
         if info.isiOSAppOnMac {
             name = "Mac"
             idiom = .mac
@@ -482,6 +494,8 @@ struct AppEntry {
             name = "iPhone"
             idiom = .phone
         }
+        supportsPointer = UIDevice.current.userInterfaceIdiom != .phone
+        #endif
         // A guest has every processor, at most the count the memory budget is
         // measured for; the memory policy has a row for each of those counts.
         let limit = GuestProcessorLimit.vCPUs(physicalProcessorCount: info.activeProcessorCount)
@@ -490,7 +504,7 @@ struct AppEntry {
             memory: memoryPolicy(processorCount: limit),
             freeStorageBytes: freeStorageBytes(),
             runsGuestGraphics: drawsGuestGraphics(),
-            supportsPointer: UIDevice.current.userInterfaceIdiom != .phone,
+            supportsPointer: supportsPointer,
             idiom: idiom, hasHaptics: DeviceHaptics.isAvailable,
             hasCompass: MotionSensors().compassAvailable, hasCamera: (camera ?? .system).hasCamera
         )

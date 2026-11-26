@@ -537,7 +537,7 @@ struct ResizeSheet: View {
             }
             .padding(.horizontal, 18)
             .navigationTitle("Resize storage")
-            .navigationBarTitleDisplayMode(.inline)
+            .inlineNavigationTitleDisplayMode()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel", systemImage: "xmark", role: .cancel) { dismiss() }

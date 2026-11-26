@@ -3,7 +3,11 @@
 #if !APP_STORE
 
 import SwiftUI
+#if os(iOS)
 import UIKit
+#elseif os(macOS)
+import AppKit
+#endif
 import UniformTypeIdentifiers
 
 /// The files of one pick that the copy-mode document picker made, in the
@@ -43,6 +47,7 @@ extension View {
 /// SwiftUI's `fileImporter` has no copy mode, so the picker is presented
 /// from a view controller of the sheet it is shown over, as `fileImporter`
 /// presents it, while `isPresented` is true.
+#if os(iOS)
 struct CopyDocumentPicker: UIViewControllerRepresentable {
     @Binding var isPresented: Bool
     let types: [UTType]
@@ -139,5 +144,58 @@ struct CopyDocumentPicker: UIViewControllerRepresentable {
         }
     }
 }
+#elseif os(macOS)
+struct CopyDocumentPicker: NSViewRepresentable {
+    @Binding var isPresented: Bool
+    let types: [UTType]
+    let allowsMultipleSelection: Bool
+    let onCompletion: (Result<PickedCopies, Error>) -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+    func makeNSView(context: Context) -> NSView { NSView() }
+
+    func updateNSView(_ view: NSView, context: Context) {
+        context.coordinator.update(self, view: view)
+    }
+
+    @MainActor
+    final class Coordinator {
+        private var presenting = false
+
+        func update(_ owner: CopyDocumentPicker, view: NSView) {
+            guard owner.isPresented, !presenting else { return }
+            presenting = true
+            let panel = NSOpenPanel()
+            panel.allowedContentTypes = owner.types.isEmpty ? [.item] : owner.types
+            panel.allowsMultipleSelection = owner.allowsMultipleSelection
+            panel.canChooseDirectories = false
+            panel.canChooseFiles = true
+            let finish: (NSApplication.ModalResponse) -> Void = { [weak self] response in
+                self?.presenting = false
+                owner.isPresented = false
+                guard response == .OK, !panel.urls.isEmpty else { return }
+                do {
+                    let folder = try PickedFolder(in: PickedFolder.directory)
+                    var copied: [URL] = []
+                    for source in panel.urls {
+                        let target = FileManager.default.temporaryDirectory
+                            .appendingPathComponent(UUID().uuidString + "-" + source.lastPathComponent)
+                        try FileManager.default.copyItem(at: source, to: target)
+                        copied.append(try folder.adopt(target))
+                    }
+                    owner.onCompletion(.success(PickedCopies(urls: copied, folder: folder)))
+                } catch {
+                    owner.onCompletion(.failure(PickedFileFailure.notTaken))
+                }
+            }
+            if let window = view.window {
+                panel.beginSheetModal(for: window, completionHandler: finish)
+            } else {
+                finish(panel.runModal())
+            }
+        }
+    }
+}
+#endif
 
 #endif

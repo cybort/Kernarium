@@ -3,7 +3,11 @@
 import AndariumCore
 import Foundation
 import Observation
+#if os(iOS)
 import UIKit
+#elseif os(macOS)
+import AppKit
+#endif
 
 /// One folder on the Settings sheet's navigation stack.
 struct FolderRoute: Hashable {
@@ -208,7 +212,13 @@ final class FileBrowserModel {
         // iOS pauses the guest when the application enters the background,
         // so a transfer cannot go on through it.
         observer = center.addObserver(
-            forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main
+            forName: {
+                #if os(iOS)
+                UIApplication.didEnterBackgroundNotification
+                #elseif os(macOS)
+                NSApplication.willResignActiveNotification
+                #endif
+            }(), object: nil, queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.leftForeground() }
         }

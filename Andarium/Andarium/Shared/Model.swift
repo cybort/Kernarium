@@ -511,7 +511,7 @@ final class AppModel {
         VoiceOver.announce($0, finished: $1)
     }
     /// VoiceOver runs. A line counts as told only when VoiceOver has said it.
-    @ObservationIgnored var textMessageVoiceOver: @MainActor () -> Bool = { UIAccessibility.isVoiceOverRunning }
+    @ObservationIgnored var textMessageVoiceOver: @MainActor () -> Bool = { PlatformApplication.isVoiceOverRunning }
     /// The scene is active: a line counts as told only while it is (the bar reports it).
     @ObservationIgnored var textMessageSceneActive = true
     /// The notice of a model with no guest (the preview): it lives in memory.
@@ -665,9 +665,7 @@ final class AppModel {
     @ObservationIgnored var location: LocationController?
     /// Opens Andarium's page in the system's Settings. A test puts its own here.
     @ObservationIgnored var openSettings: @MainActor () -> Void = {
-        if let url = URL(string: UIApplication.openSettingsURLString) {
-            UIApplication.shared.open(url)
-        }
+        PlatformApplication.openSystemSettings()
     }
     private var persistTask: Task<Void, Never>?
     /// The Android operation under way (a bug report, an install), which the
@@ -683,7 +681,7 @@ final class AppModel {
     /// every time, the USB debugging setting every fifth. A test shortens it.
     var adbWatchInterval = Duration.seconds(2)
     /// Whether VoiceOver is running; a test answers for it.
-    @ObservationIgnored var voiceOverRunning: @MainActor () -> Bool = { UIAccessibility.isVoiceOverRunning }
+    @ObservationIgnored var voiceOverRunning: @MainActor () -> Bool = { PlatformApplication.isVoiceOverRunning }
     /// What VoiceOver is told of its own accord; a test collects it.
     @ObservationIgnored var announcer: @MainActor (_ text: String, _ queued: Bool, _ highPriority: Bool) -> Void = {
         VoiceOver.announce($0, queued: $1, priority: $2 ? .high : nil)

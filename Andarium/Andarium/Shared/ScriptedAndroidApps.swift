@@ -2,7 +2,11 @@
 
 import AndariumCore
 import Foundation
+#if os(iOS)
 import UIKit
+#elseif os(macOS)
+import AppKit
+#endif
 
 #if !APP_STORE
 
@@ -214,6 +218,7 @@ nonisolated enum ScriptedAppIcons {
 
     static func png(for app: AndroidApp, pixels: CGFloat = 192) -> Data? {
         guard let look = looks[key(app)] else { return nil }
+        #if os(iOS)
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         format.opaque = true
@@ -232,10 +237,30 @@ nonisolated enum ScriptedAppIcons {
                     x: (pixels - drawn.width) / 2, y: (pixels - drawn.height) / 2, width: drawn.width, height: drawn.height))
             }
         }.pngData()
+        #elseif os(macOS)
+        let size = NSSize(width: pixels, height: pixels)
+        let image = NSImage(size: size, flipped: true) { _ in
+            guard let ctx = NSGraphicsContext.current?.cgContext else { return false }
+            let colors = [color(look.first).cgColor, color(look.second).cgColor] as CFArray
+            if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors, locations: [0, 1]) {
+                ctx.drawLinearGradient(gradient, start: .zero, end: CGPoint(x: pixels, y: pixels), options: [])
+            }
+            let config = NSImage.SymbolConfiguration(pointSize: pixels * 0.42, weight: .semibold)
+                .applying(.init(hierarchicalColor: .white))
+            if let symbol = NSImage(systemSymbolName: look.symbol, accessibilityDescription: nil)?
+                .withSymbolConfiguration(config) {
+                let drawn = symbol.size
+                symbol.draw(in: NSRect(
+                    x: (pixels - drawn.width) / 2, y: (pixels - drawn.height) / 2, width: drawn.width, height: drawn.height))
+            }
+            return true
+        }
+        return image.pngData()
+        #endif
     }
 
-    private static func color(_ rgb: UInt32) -> UIColor {
-        UIColor(
+    private static func color(_ rgb: UInt32) -> PlatformColor {
+        PlatformColor(
             red: CGFloat((rgb >> 16) & 0xFF) / 255, green: CGFloat((rgb >> 8) & 0xFF) / 255,
             blue: CGFloat(rgb & 0xFF) / 255, alpha: 1)
     }

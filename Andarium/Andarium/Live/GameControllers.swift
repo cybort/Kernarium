@@ -5,7 +5,11 @@ import CoreHaptics
 import Foundation
 @preconcurrency import GameController
 import SwiftUI
+#if os(iOS)
 import UIKit
+#elseif os(macOS)
+import AppKit
+#endif
 
 /// The connection to the guest's gamepad relay: vsock 5558, with the same
 /// bound on one attempt as motion's, haptics' and thermal's.
@@ -557,6 +561,7 @@ nonisolated final class GameControllers: @unchecked Sendable {
 /// Tells UIKit that the session's view takes game controller events through
 /// the Game Controller framework only, so that iOS does not also turn them
 /// into focus and press events in Andarium's own screens.
+#if os(iOS)
 struct GameControllerEventInteraction: UIViewRepresentable {
     /// A view that carries the interaction.
     static func makeView() -> UIView {
@@ -571,3 +576,9 @@ struct GameControllerEventInteraction: UIViewRepresentable {
 
     func updateUIView(_ view: UIView, context: Context) {}
 }
+#elseif os(macOS)
+struct GameControllerEventInteraction: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView { NSView() }
+    func updateNSView(_ view: NSView, context: Context) {}
+}
+#endif

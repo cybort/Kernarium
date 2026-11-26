@@ -2,7 +2,9 @@
 
 import AndariumCore
 import SwiftUI
+#if os(iOS)
 import UIKit
+#endif
 
 /// An unclean end requires a fresh process before the guest can start again.
 /// One the person chose, with Stop on the boot screen's notice, says so and
@@ -39,7 +41,7 @@ struct EndView: View {
             .frame(maxWidth: 380)
             .padding(.top, 24)
             Button {
-                UIPasteboard.general.string = report
+                PlatformApplication.copyToPasteboard(report)
                 withAnimation { copied = true }
             } label: {
                 Label(copied ? "Copied" : "Copy report", systemImage: copied ? "checkmark" : "doc.on.doc")

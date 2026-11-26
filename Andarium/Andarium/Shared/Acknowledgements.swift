@@ -211,7 +211,7 @@ struct AcknowledgementsView: View {
             }
         }
         .navigationTitle("Acknowledgements")
-        .navigationBarTitleDisplayMode(.inline)
+        .inlineNavigationTitleDisplayMode()
     }
 }
 
@@ -252,7 +252,7 @@ struct LicenseView: View {
         }
         .background(Color(.systemGroupedBackground))
         .navigationTitle(acknowledgements.project(projectID)?.displayName ?? String(localized: "License"))
-        .navigationBarTitleDisplayMode(.inline)
+        .inlineNavigationTitleDisplayMode()
     }
 
     private func summary(_ project: Acknowledgements.Project) -> some View {

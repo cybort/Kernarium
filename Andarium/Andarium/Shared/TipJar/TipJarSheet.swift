@@ -87,7 +87,7 @@ struct TipJarSheet: View {
             .onChange(of: jar.purchasing) { followTheEnd() }
             .background(Color(.systemBackground))
             .navigationTitle(Text(TipJarWords.name))
-            .navigationBarTitleDisplayMode(.inline)
+            .inlineNavigationTitleDisplayMode()
             .toolbar {
                 ToolbarItem(placement: .principal) { TipJarTitle() }
                 // The system's close button, with no label of ours: the system draws the cross and

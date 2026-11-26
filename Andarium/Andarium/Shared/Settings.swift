@@ -2,7 +2,9 @@
 
 import AndariumCore
 import SwiftUI
+#if os(iOS)
 import UIKit
+#endif
 import UniformTypeIdentifiers
 
 /// Settings while the guest runs, opened from the side keys. It slides up over
@@ -69,7 +71,7 @@ struct SessionSettingsSheet: View {
             .listSectionSpacing(.compact)
             .endingAboveFilesBar(filesBarHeight)
             .navigationTitle("Settings")
-            .navigationBarTitleDisplayMode(.inline)
+            .inlineNavigationTitleDisplayMode()
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done", systemImage: "checkmark", action: close)
@@ -411,7 +413,7 @@ struct SessionSettingsSheet: View {
                     .textSelection(.enabled)
                 Spacer(minLength: 0)
                 Button {
-                    UIPasteboard.general.string = command
+                    PlatformApplication.copyToPasteboard(command)
                     withAnimation(.snappy) { copied = true }
                     Task {
                         try? await Task.sleep(for: .seconds(1.6))
@@ -454,7 +456,7 @@ struct SessionSettingsSheet: View {
         return Section {
             TextField(text: $probe.fieldText) { Text(verbatim: "Input probe") }
                 .autocorrectionDisabled()
-                .textInputAutocapitalization(.never)
+                .iosOnlyTextInputAutocapitalizationNever()
                 .accessibilityIdentifier("inputProbeField")
         }
     }
@@ -541,7 +543,7 @@ extension View {
         sheet(isPresented: isPresented) {
             SessionSettingsSheet(large: large)
                 .environment(model)
-                .statusBarHidden(true)
+                .iosOnlyStatusBarHidden(true)
                 // On a turned inner display the sheet rises to the fold and
                 // lets touches through to the guest above it.
                 .foldSheet(model, reachesBehind: true)

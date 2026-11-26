@@ -3,7 +3,9 @@
 import AndariumCore
 import Observation
 import SwiftUI
+#if os(iOS)
 import UIKit
+#endif
 
 @MainActor
 protocol SceneGeometryObserver: AnyObject {
@@ -33,6 +35,7 @@ extension Phase {
 /// be on (`FoldSceneReader`) for the layout and for the rotation rule: the
 /// inner display of a folding iPhone turns like an iPad's, its cover is an
 /// iPhone's.
+#if os(iOS)
 final class AndariumHostingController<Content: View>: UIHostingController<Content>, SceneGeometryObserver {
     private let model: AppModel
     /// The run's deferred edges; nil leaves SwiftUI's preference in charge.
@@ -310,3 +313,4 @@ private final class PointerLockWatcher {
         model.driver?.pointerLockDidChange(locked)
     }
 }
+#endif

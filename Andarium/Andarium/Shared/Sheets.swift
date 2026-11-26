@@ -45,7 +45,7 @@ struct NewGuestSheet: View {
             }
             .background(Color(.systemGroupedBackground))
             .navigationTitle("New virtual machine")
-            .navigationBarTitleDisplayMode(.inline)
+            .inlineNavigationTitleDisplayMode()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel", role: .cancel) { dismiss() }
@@ -92,7 +92,7 @@ struct SystemSheet: View {
             }
             .background(Color(.systemGroupedBackground))
             .navigationTitle("System")
-            .navigationBarTitleDisplayMode(.inline)
+            .inlineNavigationTitleDisplayMode()
             // A camera that came without a change of access is planned for
             // before the person reads the figure.
             .onAppear { model.refreshCameraReserve() }
@@ -224,7 +224,7 @@ struct InfoSheet: View {
                 #endif
             }
             .navigationTitle("Info")
-            .navigationBarTitleDisplayMode(.inline)
+            .inlineNavigationTitleDisplayMode()
             .navigationDestination(for: InfoPage.self) { page in
                 switch page {
                 case .acknowledgements: AcknowledgementsView()

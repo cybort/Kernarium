@@ -2,7 +2,9 @@
 
 import AndariumCore
 import Foundation
+#if os(iOS)
 import UIKit
+#endif
 
 /// The device's orientation, from `UIDevice`, for as long as it is wanted.
 ///
@@ -32,12 +34,21 @@ final class DeviceOrientationObserver {
         var center: NotificationCenter
         var notification: Notification.Name
 
+        #if os(iOS)
         static let system = Source(
             begin: { UIDevice.current.beginGeneratingDeviceOrientationNotifications() },
             end: { UIDevice.current.endGeneratingDeviceOrientationNotifications() },
             reading: { DeviceOrientationReading(rawValue: UIDevice.current.orientation.rawValue) ?? .unknown },
             center: .default,
             notification: UIDevice.orientationDidChangeNotification)
+        #elseif os(macOS)
+        static let system = Source(
+            begin: {},
+            end: {},
+            reading: { .unknown },
+            center: .default,
+            notification: Notification.Name("AndariumMacOrientationUnsupported"))
+        #endif
     }
 
     private let source: Source

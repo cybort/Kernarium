@@ -2,7 +2,11 @@
 
 #if FEEDBACK_MAIL && !APP_STORE
 
+#if os(iOS)
 import UIKit
+#elseif os(macOS)
+import AppKit
+#endif
 
 /// What a UI test's probe session (`ANDARIUM_FEEDBACK_PROBE`, on top of `ANDARIUM_INPUT_PROBE`) gives Send
 /// feedback in the Simulator, which has no mail account, no guest to make a bug report and no composer:
@@ -24,14 +28,24 @@ enum FeedbackProbe {
         services.canSendMail = { true }
         services.runningSeconds = { _ in 125 }
         services.presentMail = { request, finished in
-            guard let top = SendFeedbackComposer.topViewController() else { return false }
             let kinds = request.attachments.map { $0.fileName }.joined(separator: ", ")
+            #if os(iOS)
+            guard let top = SendFeedbackComposer.topViewController() else { return false }
             let alert = UIAlertController(
                 title: "Mail composer", message: "\(request.subject)\n\(kinds)", preferredStyle: .alert)
             alert.view.accessibilityIdentifier = "feedback-probe-composer"
             alert.addAction(UIAlertAction(title: "Cancel mail", style: .cancel) { _ in finished(.cancelled) })
             top.present(alert, animated: false)
             return true
+            #elseif os(macOS)
+            let alert = NSAlert()
+            alert.messageText = "Mail composer"
+            alert.informativeText = "\(request.subject)\n\(kinds)"
+            alert.addButton(withTitle: "Cancel mail")
+            _ = alert.runModal()
+            finished(.cancelled)
+            return true
+            #endif
         }
         model.feedbackServices = services
         model.playsBugReport = true

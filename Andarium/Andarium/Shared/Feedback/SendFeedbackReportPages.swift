@@ -75,12 +75,12 @@ struct SendFeedbackViewerRoot: View {
             case .failed(let error):
                 SendFeedbackViewerMessage(message: SendFeedbackViewerWords.message(for: error))
                     .navigationTitle(Text("Bug report", tableName: "Feedback"))
-                    .navigationBarTitleDisplayMode(.inline)
+                    .inlineNavigationTitleDisplayMode()
             case .opening, nil:
                 ProgressView()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .navigationTitle(Text("Bug report", tableName: "Feedback"))
-                    .navigationBarTitleDisplayMode(.inline)
+                    .inlineNavigationTitleDisplayMode()
             }
         }
     }
@@ -106,7 +106,7 @@ struct SendFeedbackStartLogPage: View {
             }
         }
         .navigationTitle(Text("Start log", tableName: "Feedback"))
-        .navigationBarTitleDisplayMode(.inline)
+        .inlineNavigationTitleDisplayMode()
         .task {
             if let made = SendFeedbackTextReader(file: attachment.url) { reader = made } else { failed = true }
         }
@@ -157,7 +157,7 @@ struct SendFeedbackFolderPage: View {
                 }
             }
         }
-        .listStyle(.insetGrouped)
+        .iosOnlyInsetGroupedListStyle()
         .contentMargins(.top, 8, for: .scrollContent)
         .accessibilityIdentifier("feedback-viewer-list")
         .overlay {
@@ -167,7 +167,7 @@ struct SendFeedbackFolderPage: View {
             }
         }
         .navigationTitle(Text(verbatim: title))
-        .navigationBarTitleDisplayMode(.inline)
+        .inlineNavigationTitleDisplayMode()
         #if !APP_STORE
         .navigationDestination(item: $auto) { destination($0) }
         .task {
@@ -420,7 +420,7 @@ struct SendFeedbackEntryPage: View {
             case .message(let message):
                 SendFeedbackViewerMessage(message: message)
                     .navigationTitle(Text(verbatim: label))
-                    .navigationBarTitleDisplayMode(.inline)
+                    .inlineNavigationTitleDisplayMode()
             }
         }
         .task { await load() }
@@ -471,7 +471,7 @@ struct SendFeedbackPicturePage: View {
             }
         }
         .navigationTitle(Text(verbatim: label))
-        .navigationBarTitleDisplayMode(.inline)
+        .inlineNavigationTitleDisplayMode()
         .task {
             do {
                 state = .shown(try await reader.picture(of: entry.id))

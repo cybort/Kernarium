@@ -26,7 +26,7 @@ struct SnapshotsSheet: View {
                 .background(Color(.systemGroupedBackground))
                 .navigationTitle(SnapshotWords.title)
                 .navigationSubtitle(subtitle)
-                .navigationBarTitleDisplayMode(.inline)
+                .inlineNavigationTitleDisplayMode()
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) {
                         if store.isWorking {
@@ -127,7 +127,7 @@ struct SnapshotList: View {
         }
         .safeAreaBar(edge: .bottom) { SnapshotTakeBar() }
         // The take prompt's keyboard covers the bar instead of lifting it.
-        .ignoresSafeArea(.keyboard)
+        .iosOnlyIgnoresSafeAreaKeyboard()
     }
 
     @ViewBuilder
@@ -505,7 +505,7 @@ struct PageTitle: ViewModifier {
         if pushed {
             content
                 .navigationTitle(title)
-                .navigationBarTitleDisplayMode(.inline)
+                .inlineNavigationTitleDisplayMode()
         } else {
             content
         }

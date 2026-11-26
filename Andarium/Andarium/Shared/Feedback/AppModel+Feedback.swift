@@ -4,7 +4,9 @@
 
 import AndariumCore
 import SwiftUI
+#if os(iOS)
 import UIKit
+#endif
 
 extension AppModel {
     /// The receiver, when Send feedback has one: both entrances need it.
@@ -33,7 +35,7 @@ extension AppModel {
             configuration: Self.buildConfiguration,
             deviceModel: Self.machineIdentifier,
             runsOnMac: ProcessInfo.processInfo.isiOSAppOnMac,
-            systemVersion: UIDevice.current.systemVersion,
+            systemVersion: PlatformApplication.systemVersion,
             language: bundle.preferredLocalizations.first ?? Locale.preferredLanguages.first ?? "en",
             virtualMachine: machine,
             androidRelease: system.release,

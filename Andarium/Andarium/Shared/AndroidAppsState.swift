@@ -4,10 +4,14 @@ import AndariumCore
 import AppIntents
 import CoreSpotlight
 import CryptoKit
+import CoreGraphics
 import Foundation
 import ImageIO
 import Observation
+import UniformTypeIdentifiers
+#if os(iOS)
 import UIKit
+#endif
 
 /// Where Android's apps come from and how one is opened, for Add to Home
 /// Screen: the runtime asks the tool in Android's image (`AndroidAppsCommands`)
@@ -66,6 +70,7 @@ nonisolated struct FlatteningAppsTool: AndroidAppsTool {
               CGImageSourceGetStatusAtIndex(source, 0) == .statusComplete,
               decoded.width == decoded.height, (1...largestSide).contains(decoded.width)
         else { return nil }
+        #if os(iOS)
         let side = CGFloat(decoded.width)
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
@@ -80,6 +85,24 @@ nonisolated struct FlatteningAppsTool: AndroidAppsTool {
             context.fill(CGRect(x: 0, y: 0, width: side, height: side))
             UIImage(cgImage: decoded, scale: 1, orientation: .up).draw(in: CGRect(x: 0, y: 0, width: side, height: side))
         }.pngData()
+        #elseif os(macOS)
+        let side = decoded.width
+        guard let colorSpace = CGColorSpace(name: CGColorSpace.sRGB),
+              let context = CGContext(
+                  data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: 0,
+                  space: colorSpace, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
+        let rect = CGRect(x: 0, y: 0, width: side, height: side)
+        context.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
+        context.fill(rect)
+        context.draw(decoded, in: rect)
+        guard let flattenedImage = context.makeImage() else { return nil }
+        let out = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(
+            out, UTType.png.identifier as CFString, 1, nil) else { return nil }
+        CGImageDestinationAddImage(destination, flattenedImage, nil)
+        guard CGImageDestinationFinalize(destination) else { return nil }
+        return out as Data
+        #endif
     }
 }
 
@@ -479,8 +502,12 @@ nonisolated final class AndroidAppsHub: @unchecked Sendable {
     /// a Vision Pro run the application but have none, so nothing of this
     /// feature is offered there.
     static var processOffersAddToHomeScreen: Bool {
+        #if os(macOS)
+        return false
+        #else
         let info = ProcessInfo.processInfo
         return !info.isiOSAppOnMac && !info.isiOSAppOnVision
+        #endif
     }
 
     /// Whether the apps are entities, in Spotlight and in the tiles.

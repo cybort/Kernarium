@@ -2,7 +2,11 @@
 
 import AndariumCore
 import SwiftUI
+#if os(iOS)
 import UIKit
+#elseif os(macOS)
+import AppKit
+#endif
 
 /// What the resolution row and its sheet say. The written resolution has
 /// no-break spaces and is the same in every language; VoiceOver reads "×" as
@@ -127,9 +131,13 @@ struct ResolutionSheet: View {
                 .padding(.top, 8)
                 .padding(.bottom, 24)
             }
+            #if os(iOS)
             .background(Color(.systemGroupedBackground))
+            #elseif os(macOS)
+            .background(Color(nsColor: .windowBackgroundColor))
+            #endif
             .navigationTitle(ResolutionWords.title)
-            .navigationBarTitleDisplayMode(.inline)
+            .inlineNavigationTitleDisplayMode()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel", role: .cancel) { dismiss() }
@@ -198,7 +206,9 @@ struct DisplayAreaProbe: View {
 
     var body: some View {
         Color.clear
+            #if os(iOS)
             .containerCornerOffset(cornerEdges, sizeToFit: true)
+            #endif
             .onGeometryChange(for: CGSize.self, of: \.size) {
                 size = $0
                 publish()
@@ -240,6 +250,7 @@ struct WindowReading: Equatable {
     var isPhone = false
 }
 
+#if os(iOS)
 private struct WindowReader: UIViewRepresentable {
     let report: @MainActor (WindowReading) -> Void
 
@@ -288,3 +299,49 @@ private final class WindowReadingView: UIView {
         }
     }
 }
+#elseif os(macOS)
+private struct WindowReader: NSViewRepresentable {
+    let report: @MainActor (WindowReading) -> Void
+
+    func makeNSView(context: Context) -> WindowReadingView {
+        let view = WindowReadingView()
+        view.report = report
+        return view
+    }
+
+    func updateNSView(_ view: WindowReadingView, context: Context) {
+        view.report = report
+    }
+}
+
+private final class WindowReadingView: NSView {
+    var report: (@MainActor (WindowReading) -> Void)?
+    private var reported: WindowReading?
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        update()
+    }
+
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        update()
+    }
+
+    override func layout() {
+        super.layout()
+        update()
+    }
+
+    private func update() {
+        guard let window else { return }
+        let scale = Double(window.backingScaleFactor > 0 ? window.backingScaleFactor : 2.0)
+        let reading = WindowReading(nativeScale: scale, topInset: 0, bottomInset: 0, isPhone: false)
+        guard reading != reported else { return }
+        reported = reading
+        DispatchQueue.main.async { [weak self] in
+            self?.report?(reading)
+        }
+    }
+}
+#endif

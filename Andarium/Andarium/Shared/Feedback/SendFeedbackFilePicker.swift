@@ -2,6 +2,7 @@
 
 #if FEEDBACK_MAIL
 
+#if os(iOS)
 import ObjectiveC
 import UIKit
 import UniformTypeIdentifiers
@@ -47,5 +48,30 @@ enum SendFeedbackFilePicker {
         }
     }
 }
+#elseif os(macOS)
+import AppKit
+import UniformTypeIdentifiers
+
+@MainActor
+enum SendFeedbackFilePicker {
+    static func present(picked: @escaping @MainActor ([URL]) -> Void) -> Bool {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.item]
+        panel.allowsMultipleSelection = true
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        let handle: (NSApplication.ModalResponse) -> Void = { response in
+            guard response == .OK, !panel.urls.isEmpty else { return }
+            picked(panel.urls)
+        }
+        if let window = NSApp?.keyWindow ?? NSApp?.mainWindow {
+            panel.beginSheetModal(for: window, completionHandler: handle)
+        } else {
+            handle(panel.runModal())
+        }
+        return true
+    }
+}
+#endif
 
 #endif

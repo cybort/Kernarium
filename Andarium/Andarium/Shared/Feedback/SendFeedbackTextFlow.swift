@@ -194,7 +194,7 @@ struct SendFeedbackTextFlowPage: View {
             }
         }
         .navigationTitle(Text(verbatim: name))
-        .navigationBarTitleDisplayMode(.inline)
+        .inlineNavigationTitleDisplayMode()
         .task { await flow.open() }
         .onDisappear { jumping?.cancel() }
     }

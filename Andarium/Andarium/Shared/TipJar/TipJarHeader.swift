@@ -3,7 +3,11 @@
 #if TIP_JAR
 
 import SwiftUI
+#if os(iOS)
 import UIKit
+#elseif os(macOS)
+import AppKit
+#endif
 
 // The sender line above the developer's bubbles: a circular avatar, the
 // developer's name and role, and a logo button for each profile. Every piece
@@ -21,7 +25,7 @@ struct TipJarSenderContent {
         let site: Site
         let url: URL
         /// A template image: it takes the colour of the text around it.
-        let logo: UIImage
+        let logo: PlatformImage
         var id: String { site.rawValue }
         /// The brand's own name, which no language translates.
         var name: String { site == .github ? "GitHub" : "X" }
@@ -29,25 +33,34 @@ struct TipJarSenderContent {
     }
 
     var name: String?
-    var avatar: UIImage?
+    var avatar: PlatformImage?
     var links: [Link]
 
-    init(name: String? = nil, avatar: UIImage? = nil, links: [Link] = []) {
+    init(name: String? = nil, avatar: PlatformImage? = nil, links: [Link] = []) {
         self.name = name
         self.avatar = avatar
         self.links = links
     }
 
+    private static func templateLogo(_ logo: PlatformImage) -> PlatformImage {
+        #if os(iOS)
+        return logo.withRenderingMode(.alwaysTemplate)
+        #elseif os(macOS)
+        logo.isTemplate = true
+        return logo
+        #endif
+    }
+
     /// The developer and the artwork, each piece only where both parts of it exist.
-    init(developer: TipJarDeveloper, avatar: UIImage?, githubLogo: UIImage?, xLogo: UIImage?) {
+    init(developer: TipJarDeveloper, avatar: PlatformImage?, githubLogo: PlatformImage?, xLogo: PlatformImage?) {
         var links: [Link] = []
         if let url = developer.githubURL, let logo = githubLogo {
-            links.append(Link(site: .github, url: url, logo: logo.withRenderingMode(.alwaysTemplate)))
+            links.append(Link(site: .github, url: url, logo: Self.templateLogo(logo)))
         }
         #if SHEET_X
         // The profile's address is Follow developer on X's to build.
         if let url = developer.xHandle.flatMap({ FollowXProfile.url(handle: $0) }), let logo = xLogo {
-            links.append(Link(site: .x, url: url, logo: logo.withRenderingMode(.alwaysTemplate)))
+            links.append(Link(site: .x, url: url, logo: Self.templateLogo(logo)))
         }
         #endif
         self.init(name: developer.name, avatar: avatar, links: links)
@@ -58,8 +71,8 @@ struct TipJarSenderContent {
     static var live: TipJarSenderContent {
         typealias Configuration = TipJarDeveloperConfiguration
         return TipJarSenderContent(
-            developer: Configuration.developer, avatar: UIImage(named: Configuration.avatarAsset),
-            githubLogo: UIImage(named: Configuration.githubAsset), xLogo: UIImage(named: Configuration.xAsset))
+            developer: Configuration.developer, avatar: PlatformImage(named: Configuration.avatarAsset),
+            githubLogo: PlatformImage(named: Configuration.githubAsset), xLogo: PlatformImage(named: Configuration.xAsset))
     }
 
     /// The sender line, as VoiceOver reads it and as the header shows it.
@@ -115,7 +128,7 @@ struct TipJarSender: View {
     private var avatar: some View {
         Group {
             if let image = content.avatar {
-                Image(uiImage: image)
+                Image(platformImage: image)
                     .resizable()
                     .scaledToFill()
                     .frame(width: avatarSize, height: avatarSize)
@@ -149,7 +162,7 @@ struct TipJarSender: View {
                 let across = (target - glyphSize) / 2
                 SwiftUI.Link(destination: link.url) {
                     // The label colour, black or white as the appearance says, never the tint.
-                    Image(uiImage: link.logo)
+                    Image(platformImage: link.logo)
                         .renderingMode(.template)
                         .resizable()
                         .aspectRatio(link.aspectRatio, contentMode: .fit)

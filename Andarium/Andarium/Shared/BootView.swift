@@ -71,7 +71,7 @@ struct BootView: View {
         // the boot.
         .background { if dimmed { DarkWindow() } }
         .environment(\.colorScheme, dimmed ? .dark : colorScheme)
-        .statusBarHidden(true)
+        .iosOnlyStatusBarHidden(true)
         .task {
             // The notice comes from the clock, not from the console: a boot
             // whose line never comes is exactly the one it is for.
@@ -650,6 +650,7 @@ struct PulsingDot: View {
 /// Puts a dark appearance on the window the boot screen is in, for as long as
 /// it is there. Windows are counted, so a screen that replaces another in the
 /// window leaves the appearance it was given back and not the dark one.
+#if os(iOS)
 private struct DarkWindow: UIViewRepresentable {
     func makeUIView(context: Context) -> WindowStyleView { WindowStyleView() }
     func updateUIView(_ view: WindowStyleView, context: Context) {}
@@ -697,3 +698,8 @@ private struct DarkWindow: UIViewRepresentable {
         }
     }
 }
+#elseif os(macOS)
+private struct DarkWindow: View {
+    var body: some View { Color.clear }
+}
+#endif

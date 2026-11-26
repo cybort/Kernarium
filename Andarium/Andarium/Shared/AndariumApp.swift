@@ -2,6 +2,7 @@
 
 import AndariumCore
 import SwiftUI
+#if os(iOS)
 import UIKit
 
 @main
@@ -23,6 +24,29 @@ final class AndariumApp: UIResponder, UIApplicationDelegate {
         return configuration
     }
 }
+#elseif os(macOS)
+import AppKit
+
+@main
+struct AndariumApp: App {
+    init() {
+        MesaShaderCache.configureBeforeFirstUse()
+        let process = AndariumProcess.shared
+        let scale = Double(NSScreen.main?.backingScaleFactor ?? 2.0)
+        process.model.screenDidChange(nativeScale: scale)
+    }
+
+    var body: some Scene {
+        let process = AndariumProcess.shared
+        WindowGroup {
+            RootView(entry: process.entry)
+                .environment(process.model)
+                .frame(minWidth: 640, minHeight: 480)
+        }
+        .defaultSize(width: 1120, height: 760)
+    }
+}
+#endif
 
 /// The entry, model and runtime of the process. A scene shows them and owns
 /// only its window: UIKit disconnects a scene it releases and connects one
@@ -76,6 +100,7 @@ final class AndariumProcess {
     }
 }
 
+#if os(iOS)
 final class AndariumSceneDelegate: UIResponder, UIWindowSceneDelegate {
     var window: UIWindow?
     /// The process's model, which this scene shows.
@@ -104,6 +129,7 @@ final class AndariumSceneDelegate: UIResponder, UIWindowSceneDelegate {
         window.makeKeyAndVisible()
     }
 }
+#endif
 
 /// Clean power-off returns to Home; a failed run waits for a fresh process.
 struct RootView: View {
@@ -131,7 +157,7 @@ struct RootView: View {
             GuestLayer()
                 // The keyboard of the text message bar goes over Android; it
                 // does not move it.
-                .ignoresSafeArea(.keyboard)
+                .iosOnlyIgnoresSafeAreaKeyboard()
             Group {
                 switch model.phase {
                 case .home:
@@ -257,21 +283,26 @@ extension LegacyInstallAlert {
     /// answer, over the screens. After a moment, in which SwiftUI's own take-down ends, the alert
     /// still up under the question's title is taken down here, until a question stands again.
     private func takeDownAlertOfGoneQuestion() async {
+        #if os(iOS)
         do { try await Task.sleep(for: .seconds(1)) } catch { return }
         for _ in 0..<50 {
             guard model.legacyInstallQuestion == nil, let alert = Self.topAlert, alert.title == LegacyInstallWords.title else { return }
             if !alert.isBeingDismissed { alert.dismiss(animated: true) }
             do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
         }
+        #endif
     }
 
+    #if os(iOS)
     private static var topAlert: UIAlertController? { PresentedAlert.top }
+    #endif
     private static var alertIsUp: Bool { PresentedAlert.isUp }
 }
 
 /// What UIKit shows of alerts now, for the questions that must not stand
 /// without one.
 enum PresentedAlert {
+    #if os(iOS)
     /// The UIKit alert that is the topmost presentation of a window now, if one is.
     static var top: UIAlertController? {
         for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
@@ -286,6 +317,9 @@ enum PresentedAlert {
 
     /// Whether a UIKit alert is the topmost presentation of any window now.
     static var isUp: Bool { top != nil }
+    #elseif os(macOS)
+    static var isUp: Bool { false }
+    #endif
 }
 
 extension View {

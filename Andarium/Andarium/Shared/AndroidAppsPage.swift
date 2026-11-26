@@ -49,7 +49,7 @@ struct AddToHomeScreenPage: View {
         let state = model.androidApps
         content(state)
             .navigationTitle(AndroidAppsWords.featureName)
-            .navigationBarTitleDisplayMode(.inline)
+            .inlineNavigationTitleDisplayMode()
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .automatic), prompt: Text(AndroidAppsWords.searchPrompt))
             .navigationDestination(item: $guided) { app in AddToHomeScreenGuide(app: app) }
             .task { await model.refreshAndroidApps() }
@@ -248,7 +248,7 @@ struct AddToHomeScreenGuide: View {
         .background(Color(.systemGroupedBackground))
         .safeAreaBar(edge: .bottom) { ShortcutsLinkBar(caption: AndroidAppsWords.linkCaption) }
         .navigationTitle(AndroidAppsWords.featureName)
-        .navigationBarTitleDisplayMode(.inline)
+        .inlineNavigationTitleDisplayMode()
         .accessibilityIdentifier("add-to-home-screen-guide")
     }
 

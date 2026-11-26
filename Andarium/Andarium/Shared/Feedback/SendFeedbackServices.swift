@@ -3,8 +3,12 @@
 #if FEEDBACK_MAIL
 
 import AndariumCore
+#if os(iOS)
 import MessageUI
 import UIKit
+#elseif os(macOS)
+import AppKit
+#endif
 
 /// How a mail left the composer.
 enum SendFeedbackMailResult: Equatable {
@@ -23,7 +27,13 @@ struct SendFeedbackServices {
     var address: @MainActor () -> String? = { SendFeedbackConfiguration.address }
     /// `MFMailComposeViewController.canSendMail()`: a mail account exists and
     /// mail is not restricted.
-    var canSendMail: @MainActor () -> Bool = { MFMailComposeViewController.canSendMail() }
+    var canSendMail: @MainActor () -> Bool = {
+        #if os(iOS)
+        MFMailComposeViewController.canSendMail()
+        #elseif os(macOS)
+        NSSharingService(named: .composeEmail) != nil
+        #endif
+    }
     /// Presents the composer over whatever is on screen and reports how the
     /// person left it, once; false when there is nothing to present from.
     var presentMail: @MainActor (SendFeedbackMailRequest, @escaping @MainActor (SendFeedbackMailResult) -> Void) -> Bool =
@@ -35,7 +45,7 @@ struct SendFeedbackServices {
     /// What the sheet asks of the file system for a picked file.
     var files = SendFeedbackFileSystem()
     /// The virtual machine's display as it is now.
-    var captureScreen: @MainActor (AppModel) -> UIImage? = { $0.driver?.captureGuestDisplay() }
+    var captureScreen: @MainActor (AppModel) -> PlatformImage? = { $0.driver?.captureGuestDisplay() }
     /// Seconds the virtual machine has run.
     var runningSeconds: @MainActor (AppModel) -> Int? = { $0.driver?.runningSeconds() }
     /// The moment a file the sheet makes by itself is named for.

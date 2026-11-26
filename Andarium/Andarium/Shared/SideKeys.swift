@@ -93,7 +93,7 @@ struct SideKeysOverlay: View {
         GeometryReader { geo in
             keys(in: geo.size)
         }
-        .ignoresSafeArea(.keyboard)
+        .iosOnlyIgnoresSafeAreaKeyboard()
         .interfaceFeedback(.impact(weight: .light), trigger: keyPresses)
         .onAppear { publishEdge() }
         .onChange(of: leading) { publishEdge() }
@@ -652,6 +652,7 @@ struct SideKeysTipCard: View {
 /// popover), so the list is kept as it should be for as long as the popover
 /// shows. While the popover is still appearing its card takes no touch, and a
 /// touch on the card reaches the screen too.
+#if os(iOS)
 private struct PopoverPassthrough: UIViewRepresentable {
     func makeUIView(context: Context) -> PassthroughView { PassthroughView() }
     func updateUIView(_ view: PassthroughView, context: Context) {}
@@ -693,3 +694,8 @@ private struct PopoverPassthrough: UIViewRepresentable {
         }
     }
 }
+#elseif os(macOS)
+private struct PopoverPassthrough: View {
+    var body: some View { Color.clear }
+}
+#endif

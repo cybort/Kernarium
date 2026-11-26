@@ -2,6 +2,7 @@
 
 #if FEEDBACK_MAIL
 
+#if os(iOS)
 import MessageUI
 import ObjectiveC
 import UIKit
@@ -69,5 +70,27 @@ enum SendFeedbackComposer {
         }
     }
 }
+#elseif os(macOS)
+import AppKit
+
+@MainActor
+enum SendFeedbackComposer {
+    static func present(
+        _ request: SendFeedbackMailRequest, finished: @escaping @MainActor (SendFeedbackMailResult) -> Void
+    ) -> Bool {
+        guard request.mapped.count == request.attachments.count,
+              let service = NSSharingService(named: .composeEmail) else { return false }
+        service.recipients = [request.address]
+        service.subject = request.subject
+        var items: [Any] = [request.body]
+        for attachment in request.attachments {
+            items.append(attachment.url)
+        }
+        service.perform(withItems: items)
+        finished(.sent)
+        return true
+    }
+}
+#endif
 
 #endif

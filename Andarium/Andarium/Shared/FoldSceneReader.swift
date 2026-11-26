@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 import AndariumCore
+#if os(iOS)
 import UIKit
 
 /// Reads what the system says of the folding display a scene is on, for the
@@ -76,3 +77,13 @@ final class FoldSceneReader {
         return FoldReading(window: window, safeArea: safe, hinge: hinge, division: division, occlusions: occlusions)
     }
 }
+#elseif os(macOS)
+@MainActor
+final class FoldSceneReader {
+    var hingeDidChange: (() -> Void)?
+    #if !APP_STORE
+    var stub: (@MainActor () -> FoldReading?)?
+    #endif
+    var reportsHinge: Bool { false }
+}
+#endif

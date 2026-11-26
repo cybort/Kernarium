@@ -5,7 +5,9 @@
 import AndariumCore
 import Observation
 import SwiftUI
+#if os(iOS)
 import UIKit
+#endif
 
 /// Something that went wrong, said in an alert over the sheet.
 struct SendFeedbackFailure: Identifiable, Equatable {
@@ -258,10 +260,10 @@ final class SendFeedbackModel {
     }
 
     private nonisolated struct ImageBox: @unchecked Sendable {
-        let image: UIImage
+        let image: PlatformImage
     }
 
-    private nonisolated static func writePNG(_ image: UIImage, into folder: SendFeedbackFolder) throws -> URL {
+    private nonisolated static func writePNG(_ image: PlatformImage, into folder: SendFeedbackFolder) throws -> URL {
         guard let data = image.pngData() else { throw CocoaError(.fileWriteUnknown) }
         let url = try folder.reserve("screenshot.png")
         try data.write(to: url)
@@ -345,7 +347,7 @@ final class SendFeedbackModel {
                 kind: file.isVideo ? .video : .photo, url: staged, bytes: Self.size(of: staged),
                 pixels: inspection.pixels, durationSeconds: inspection.durationSeconds)
             form.attachments.add(attachment)
-            if let data = inspection.thumbnail { thumbnails[attachment.id] = UIImage(data: data) }
+            if let data = inspection.thumbnail { thumbnails[attachment.id] = PlatformImage(data: data) }
             return true
         } catch {
             return false

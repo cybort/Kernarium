@@ -5,7 +5,9 @@
 import AVFoundation
 import CoreTransferable
 import ImageIO
+#if os(iOS)
 import UIKit
+#endif
 import UniformTypeIdentifiers
 
 /// A photo or video the system's picker returned, copied to a file of ours
@@ -66,7 +68,7 @@ nonisolated enum SendFeedbackMedia {
             kCGImageSourceThumbnailMaxPixelSize: thumbnailPixels,
         ]
         if let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) {
-            result.thumbnail = UIImage(cgImage: image).jpegData(compressionQuality: 0.8)
+            result.thumbnail = PlatformImage(cgImage: image).jpegData(compressionQuality: 0.8)
         }
         return result
     }
@@ -81,7 +83,7 @@ nonisolated enum SendFeedbackMedia {
         generator.appliesPreferredTrackTransform = true
         generator.maximumSize = CGSize(width: thumbnailPixels * 2, height: thumbnailPixels * 2)
         if let (image, _) = try? await generator.image(at: .zero) {
-            result.thumbnail = UIImage(cgImage: image).jpegData(compressionQuality: 0.8)
+            result.thumbnail = PlatformImage(cgImage: image).jpegData(compressionQuality: 0.8)
         }
         return result
     }

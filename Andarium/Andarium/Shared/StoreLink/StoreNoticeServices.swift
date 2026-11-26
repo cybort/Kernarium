@@ -2,7 +2,7 @@
 
 #if TESTFLIGHT_STORE_LINK
 
-import UIKit
+import Foundation
 
 /// What the App Store notice asks of the build and of the system, in one place
 /// a test replaces. A launch of the application has the live ones.
@@ -12,7 +12,7 @@ struct StoreNoticeServices {
     var link: @MainActor () -> StoreLink? = { StoreLinkConfiguration.link }
     /// Hands the address to the system, which opens the App Store's page (the
     /// call SwiftUI's `openURL` ends in). No web view, no StoreKit sheet.
-    var open: @MainActor (URL) -> Void = { UIApplication.shared.open($0, options: [:], completionHandler: nil) }
+    var open: @MainActor (URL) -> Void = { PlatformApplication.open($0) }
     /// Whether the card was put away, kept for the installation.
     var record = StoreNoticeRecord()
 }

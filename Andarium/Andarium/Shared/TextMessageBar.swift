@@ -88,7 +88,7 @@ private struct TextMessageBarHeader: View {
                     get: { state.shownSender }, set: { model.setTextMessageSender($0) }),
                     prompt: Text(SmsMessages.senderPlaceholder).foregroundStyle(Color.barSecondary))
                     .autocorrectionDisabled()
-                    .textInputAutocapitalization(.never)
+                    .iosOnlyTextInputAutocapitalizationNever()
                     .submitLabel(.next)
                     .onSubmit { focus.wrappedValue = .text }
                     .focused(focus, equals: .sender)

@@ -54,7 +54,7 @@ struct OldAppsPage: View {
         }
         .listSectionSpacing(.compact)
         .navigationTitle(OldAppsWords.title)
-        .navigationBarTitleDisplayMode(.inline)
+        .inlineNavigationTitleDisplayMode()
         // The page lists afresh each time it opens, and an alert left over is gone.
         .onAppear { state.pageOpened() }
         .task { await model.refreshOldApps() }

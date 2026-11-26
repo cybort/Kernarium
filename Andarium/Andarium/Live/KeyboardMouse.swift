@@ -4,7 +4,9 @@ import AndariumCore
 import Foundation
 import GameController
 import GuestHostCore
+#if os(iOS)
 import UIKit
+#endif
 
 // MARK: The runtime's end
 

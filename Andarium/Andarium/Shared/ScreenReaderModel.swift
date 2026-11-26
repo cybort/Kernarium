@@ -3,7 +3,9 @@
 import AndariumCore
 import Foundation
 import Observation
+#if os(iOS)
 import UIKit
+#endif
 
 /// What a person is told of Android's screen reader in Settings: the line under
 /// the switch.

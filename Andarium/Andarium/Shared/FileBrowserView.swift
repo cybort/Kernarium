@@ -26,7 +26,7 @@ struct FolderPage: View {
             .onGeometryChange(for: Bool.self) { $0.size.width >= 520 } action: { wide = $0 }
             .navigationTitle(GuestPath.name(of: path))
             .navigationSubtitle(subtitle)
-            .navigationBarTitleDisplayMode(.inline)
+            .inlineNavigationTitleDisplayMode()
             .toolbar { toolbar }
             .task(id: LoadKey(path: path, available: model.filesAvailable)) {
                 if model.filesAvailable { await browser.load(path) }

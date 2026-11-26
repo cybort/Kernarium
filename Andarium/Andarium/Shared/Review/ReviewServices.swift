@@ -2,7 +2,7 @@
 
 #if APP_REVIEW
 
-import UIKit
+import Foundation
 
 /// What Review on the App Store asks of the build and of the system, in one
 /// place a test replaces. A launch of the application has the live ones.
@@ -12,7 +12,7 @@ struct ReviewServices {
     var link: @MainActor () -> ReviewLink? = { ReviewConfiguration.link }
     /// Hands the address to the system, which opens the App Store's page (the
     /// call SwiftUI's `openURL` ends in). No in-app review prompt, no web view.
-    var open: @MainActor (URL) -> Void = { UIApplication.shared.open($0, options: [:], completionHandler: nil) }
+    var open: @MainActor (URL) -> Void = { PlatformApplication.open($0) }
     /// What the rating prompt asks (`ReviewAsk`).
     var ask = ReviewAskServices()
 }

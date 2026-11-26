@@ -4,7 +4,11 @@ import AndariumCore
 import Foundation
 import GuestHostCore
 import Observation
+#if os(iOS)
 import UIKit
+#elseif os(macOS)
+import AppKit
+#endif
 
 /// The guest console, read on the runtime's thread for the boot's milestones.
 nonisolated final class ConsoleSink: @unchecked Sendable {
@@ -174,7 +178,10 @@ final class LiveRuntime: RuntimeDriver {
     private var cameraRotationSent: UInt32?
     /// The runtime runs a guest, from its start until its run returns.
     private var runActive = false { didSet { publishSnapshotActivity() } }
-    private var active = UIApplication.shared.applicationState == .active
+    private var active = PlatformApplication.isActive
+    #if os(macOS)
+    private var activityAssertion: NSObjectProtocol?
+    #endif
     /// The space a write can use on the device (`HostStorage`), which the run
     /// watches and every screen shows. The application's own reading unless a
     /// test supplies another.
@@ -632,7 +639,13 @@ final class LiveRuntime: RuntimeDriver {
         let width = UInt32(size.width.rounded(.down))
         let height = UInt32(size.height.rounded(.down))
         view.setGuestDisplay(width: width, height: height)
+        #if os(iOS)
         UIApplication.shared.isIdleTimerDisabled = true
+        #elseif os(macOS)
+        activityAssertion = ProcessInfo.processInfo.beginActivity(
+            options: [.idleDisplaySleepDisabled, .userInitiatedAllowingIdleSystemSleep, .latencyCritical],
+            reason: "Running Android guest")
+        #endif
 
         let dataDiskPath = storage.dataDiskPath
         let releasePath = storage.releaseDirectory.path
@@ -1094,7 +1107,14 @@ final class LiveRuntime: RuntimeDriver {
         view = nil
         geometry = nil
         launching = false
+        #if os(iOS)
         UIApplication.shared.isIdleTimerDisabled = false
+        #elseif os(macOS)
+        if let activityAssertion {
+            ProcessInfo.processInfo.endActivity(activityAssertion)
+            self.activityAssertion = nil
+        }
+        #endif
         #if !APP_STORE
         print(ConsoleReport.runtimeReturned(result))
         #endif
@@ -1138,6 +1158,7 @@ final class LiveRuntime: RuntimeDriver {
     /// The interface orientation of the guest's window; nil while the display
     /// is not in a scene, which leaves the mount as it is.
     private var interfaceMotionAxes: MotionSample.Axes? {
+        #if os(iOS)
         guard let scene = view?.window?.windowScene else { return nil }
         return switch scene.effectiveGeometry.interfaceOrientation {
         case .landscapeLeft: .landscapeLeft
@@ -1145,6 +1166,9 @@ final class LiveRuntime: RuntimeDriver {
         case .portraitUpsideDown: .portraitUpsideDown
         default: .portrait
         }
+        #else
+        return nil
+        #endif
     }
 
     private var rotationPolicy: GuestRotationPolicy {
@@ -1654,6 +1678,7 @@ final class LiveRuntime: RuntimeDriver {
     // MARK: Lifecycle
 
     private func observeLifecycle() {
+        #if os(iOS)
         let edges: [(Notification.Name, @MainActor (LiveRuntime) -> Void)] = [
             (UIApplication.willResignActiveNotification, {
                 #if !APP_STORE
@@ -1678,6 +1703,22 @@ final class LiveRuntime: RuntimeDriver {
             (UIApplication.willTerminateNotification, { $0.pause.willTerminate() }),
             (UIApplication.didBecomeActiveNotification, { $0.didBecomeActive() }),
         ]
+        #elseif os(macOS)
+        let edges: [(Notification.Name, @MainActor (LiveRuntime) -> Void)] = [
+            (NSApplication.willResignActiveNotification, {
+                #if !APP_STORE
+                print(ConsoleReport.application(active: false))
+                #endif
+                $0.active = false
+                $0.model?.applicationActive = false
+                $0.motion.stop()
+                $0.updateGuestRotation()
+                $0.pause.willResignActive()
+            }),
+            (NSApplication.willTerminateNotification, { $0.pause.willTerminate() }),
+            (NSApplication.didBecomeActiveNotification, { $0.didBecomeActive() }),
+        ]
+        #endif
         observers = edges.map { name, edge in
             NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated {
@@ -1824,6 +1865,7 @@ final class LivePauseEffects: PauseEffects {
 /// the caller ends it, or iOS expires it. Ending it twice is harmless.
 @MainActor
 final class PauseTaskAssertion {
+    #if os(iOS)
     private var identifier = UIBackgroundTaskIdentifier.invalid
 
     init(named name: String) {
@@ -1837,6 +1879,21 @@ final class PauseTaskAssertion {
         UIApplication.shared.endBackgroundTask(identifier)
         identifier = .invalid
     }
+    #elseif os(macOS)
+    private var activity: NSObjectProtocol?
+
+    init(named name: String) {
+        activity = ProcessInfo.processInfo.beginActivity(
+            options: [.userInitiatedAllowingIdleSystemSleep, .latencyCritical],
+            reason: name)
+    }
+
+    func end() {
+        guard let activity else { return }
+        ProcessInfo.processInfo.endActivity(activity)
+        self.activity = nil
+    }
+    #endif
 }
 
 // MARK: Snapshots

@@ -5,7 +5,11 @@
 import AndariumCore
 import Foundation
 import Observation
+#if os(iOS)
 import UIKit
+#elseif os(macOS)
+import AppKit
+#endif
 
 /// Asks for a rating with the system's own prompt: once the virtual machine has
 /// run five hours in the foreground, at a settled Home, after a run that ended
@@ -42,12 +46,20 @@ final class ReviewAsk {
     func start() {
         guard !started else { return }
         started = true
+        #if os(iOS)
         let edges: [(Notification.Name, Bool?)] = [
             (UIApplication.willResignActiveNotification, false),
             (UIApplication.didBecomeActiveNotification, true),
             (UIApplication.didEnterBackgroundNotification, nil),
             (UIApplication.willTerminateNotification, nil),
         ]
+        #elseif os(macOS)
+        let edges: [(Notification.Name, Bool?)] = [
+            (NSApplication.willResignActiveNotification, false),
+            (NSApplication.didBecomeActiveNotification, true),
+            (NSApplication.willTerminateNotification, nil),
+        ]
+        #endif
         observers = edges.map { name, active in
             services.center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated {

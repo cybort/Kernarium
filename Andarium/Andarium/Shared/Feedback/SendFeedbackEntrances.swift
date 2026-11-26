@@ -36,7 +36,7 @@ extension View {
         sheet(isPresented: Binding(get: { app.feedbackSheetOpen }, set: { app.feedbackSheetOpen = $0 })) {
             SendFeedbackSheet(app: app)
                 .environment(app)
-                .statusBarHidden(app.virtualMachineRuns)
+                .iosOnlyStatusBarHidden(app.virtualMachineRuns)
         }
         #if !APP_STORE
         .task {
@@ -58,7 +58,7 @@ extension View {
         sheet(isPresented: Binding(get: { app.feedbackFromBoot }, set: { app.feedbackFromBoot = $0 })) {
             SendFeedbackSheet(app: app)
                 .environment(app)
-                .statusBarHidden(app.virtualMachineRuns)
+                .iosOnlyStatusBarHidden(app.virtualMachineRuns)
         }
         #if !APP_STORE
         .task {

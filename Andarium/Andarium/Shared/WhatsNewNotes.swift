@@ -20,7 +20,7 @@ struct WhatsNewSheet: View {
         NavigationStack {
             WhatsNewNotesList(releases: releases)
                 .navigationTitle("What\u{2019}s New")
-                .navigationBarTitleDisplayMode(.inline)
+                .inlineNavigationTitleDisplayMode()
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) {
                         Button("Done") { dismiss() }
@@ -48,7 +48,7 @@ struct WhatsNewHistoryPage: View {
     var body: some View {
         WhatsNewNotesList(releases: model.whatsNew.releases)
             .navigationTitle("What\u{2019}s New")
-            .navigationBarTitleDisplayMode(.inline)
+            .inlineNavigationTitleDisplayMode()
     }
 }
 
