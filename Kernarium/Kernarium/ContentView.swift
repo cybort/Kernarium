@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#if os(macOS)
+import AppKit
+#endif
 import Combine
 import Foundation
 import GuestHostCore
@@ -93,13 +96,17 @@ struct ContentView: View {
             // its content, and the system's corner offset can outlive the
             // window it described, so the offset applies only to a scene
             // smaller than the screen.
+            #if os(iOS)
             .containerCornerOffset(
                 SceneCoverage.cornerOffsetEdges(coversScreen: sceneCoversScreen),
                 sizeToFit: true
             )
+            #endif
             floatingButtons
         }
+        #if os(iOS)
         .ignoresSafeArea(.keyboard)
+        #endif
         .overlay {
             // Over the guest and its controls: the guest is not running.
             if let pause = spacePause.pause {
@@ -145,7 +152,13 @@ struct ContentView: View {
         }
         .onReceive(
             NotificationCenter.default.publisher(
-                for: UIApplication.didBecomeActiveNotification
+                for: {
+                    #if os(iOS)
+                    UIApplication.didBecomeActiveNotification
+                    #elseif os(macOS)
+                    NSApplication.didBecomeActiveNotification
+                    #endif
+                }()
             )
         ) { _ in
             MicrophoneSetting.shared.refresh()
@@ -833,7 +846,8 @@ private func runGuest(
     guestMemoryMiB: UInt32,
     vCPUCount: UInt32,
     autoResizeGuest: Bool,
-    gpuBudget: GPUBudgetParameters
+    gpuBudget: GPUBudgetParameters,
+    useJIT: Bool
 ) -> Int32 {
     boot.withCPaths { paths in
         var request = kernarium_runtime_boot()
@@ -853,6 +867,7 @@ private func runGuest(
         request.android_data_disk_path = paths[2]
         request.android_release_path = paths[3]
         request.android_data_gib = boot.androidDataGiB
+        request.use_jit = useJIT ? 1 : 0
         return withUnsafePointer(to: &request) { pointer in
             kernarium_runtime_loader_run(view, pointer)
         }
@@ -904,6 +919,9 @@ final class EmulatorLauncher: ObservableObject, SpaceRun {
     /// ended ends.
     private(set) var stopRequested = false
     private var thermalObserver: NSObjectProtocol?
+    #if os(macOS)
+    private var activityAssertion: NSObjectProtocol?
+    #endif
     /// The host's stop of the run in hand, from when it begins until its
     /// thread has returned (`RunStop`).
     private var runStop: RunStop?
@@ -1000,8 +1018,18 @@ final class EmulatorLauncher: ObservableObject, SpaceRun {
         if startShortage != nil { startShortage = nil }
         runningGuestName = rootfsFilename
         runningGuestIsAndroid = selection.flavor == .android
+        let effectiveFlavor: GuestFlavor
+        #if os(macOS)
+        if selection.flavor == .linux && configuration.useX86_64 {
+            effectiveFlavor = .linuxX86_64
+        } else {
+            effectiveFlavor = selection.flavor
+        }
+        #else
+        effectiveFlavor = selection.flavor
+        #endif
         guard kernarium_runtime_loader_select(
-            selection.flavor.rawValue
+            effectiveFlavor.rawValue
         ) == 0 else {
             print("Kernarium: cannot load the runtime")
             return
@@ -1056,11 +1084,23 @@ final class EmulatorLauncher: ObservableObject, SpaceRun {
         let width = UInt32(size.width.rounded(.down))
         let height = UInt32(size.height.rounded(.down))
         view.setGuestDisplay(width: width, height: height)
+        #if os(iOS)
         UIApplication.shared.isIdleTimerDisabled = true
+        #elseif os(macOS)
+        activityAssertion = ProcessInfo.processInfo.beginActivity(
+            options: [
+                .idleDisplaySleepDisabled,
+                .userInitiatedAllowingIdleSystemSleep,
+                .latencyCritical,
+            ],
+            reason: "Running a guest"
+        )
+        #endif
         let guestMemoryMiB = UInt32(configuration.guestMemoryMiB)
         let vCPUCount = UInt32(configuration.vCPUCount)
         let dotsPerInch = geometry.dotsPerInch
         let autoResizeGuest = configuration.autoResizeGuest
+        let useJIT = configuration.useJIT
         // The run occupies its thread for the guest's whole life and the GPU
         // service reaches the main queue while it starts, so it must not be the
         // main thread. Own the thread outright rather than depending on where a
@@ -1068,6 +1108,14 @@ final class EmulatorLauncher: ObservableObject, SpaceRun {
         // would otherwise block for hours. It inherits the main thread's
         // SIGALRM block, which the runtime then reasserts for itself.
         let worker = Thread {
+            if useJIT {
+                let jitStatus = kernarium_runtime_loader_prepare_jit(
+                    1,
+                    guestMemoryMiB,
+                    vCPUCount
+                )
+                print("Kernarium: prepare_jit returned \(jitStatus)")
+            }
             let result = Self.runThread(stop) {
                 runGuest(
                     view: view,
@@ -1078,7 +1126,8 @@ final class EmulatorLauncher: ObservableObject, SpaceRun {
                     guestMemoryMiB: guestMemoryMiB,
                     vCPUCount: vCPUCount,
                     autoResizeGuest: autoResizeGuest,
-                    gpuBudget: gpuBudget
+                    gpuBudget: gpuBudget,
+                    useJIT: useJIT
                 )
             }
             Task { @MainActor in
@@ -1176,7 +1225,14 @@ final class EmulatorLauncher: ObservableObject, SpaceRun {
         restartIndicator.runEnded()
         restarting = false
         phase = .ended(result: result)
+        #if os(iOS)
         UIApplication.shared.isIdleTimerDisabled = false
+        #elseif os(macOS)
+        if let activityAssertion {
+            ProcessInfo.processInfo.endActivity(activityAssertion)
+            self.activityAssertion = nil
+        }
+        #endif
         print("Kernarium: runtime returned \(result)")
         // The job keeps a guest running in the background. A guest whose run
         // is over has nothing left to keep, whichever way it ended, and a job
@@ -1213,8 +1269,14 @@ final class EmulatorLauncher: ObservableObject, SpaceRun {
         return StartSpace(freeBytes: freeBytes, firstStart: firstStart)
     }
 
-    /// What the screen calls the device: "iPad", "iPhone".
-    static var deviceName: String { UIDevice.current.model }
+    /// What the screen calls the device: "iPad", "iPhone", "Mac".
+    static var deviceName: String {
+        #if os(iOS)
+        UIDevice.current.model
+        #elseif os(macOS)
+        "Mac"
+        #endif
+    }
 
     /// Check again, over a start the free space refused: the guest starts
     /// when there is room now.

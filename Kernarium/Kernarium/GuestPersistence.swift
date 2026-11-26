@@ -2,7 +2,11 @@
 
 import Foundation
 import GuestHostCore
+#if os(iOS)
 import UIKit
+#elseif os(macOS)
+import AppKit
+#endif
 
 /// iOS can reclaim a suspended application without running any more of its
 /// code, and a guest's writable images are ordinary host files that nothing
@@ -63,6 +67,7 @@ final class GuestPersistence {
         background = controller
         BackgroundJob.shared.controller = controller
         pictureInPicture?.controller = controller
+        #if os(iOS)
         let edges: [(Notification.Name, @MainActor () -> Void)] = [
             (UIApplication.willResignActiveNotification, {
                 // A write-back is a console request, which ends the
@@ -99,6 +104,30 @@ final class GuestPersistence {
                 BackgroundSession.shared.willEnterForeground()
             }),
         ]
+        #elseif os(macOS)
+        let edges: [(Notification.Name, @MainActor () -> Void)] = [
+            (NSApplication.willResignActiveNotification, {
+                guard self.background?.spaceHeld != true else { return }
+                self.flush(
+                    reason: "inactive",
+                    departure: .flush,
+                    waitingUntil: nil
+                )
+            }),
+            (NSApplication.didBecomeActiveNotification, {
+                self.background?.didBecomeActive()
+            }),
+            (NSApplication.willTerminateNotification, {
+                BackgroundSession.shared.willTerminate()
+                guard self.background?.spaceHeld != true else { return }
+                self.flush(
+                    reason: "terminating",
+                    departure: .quiesce,
+                    waitingUntil: .now() + Self.terminationBudget
+                )
+            }),
+        ]
+        #endif
         observers = edges.map { name, edge in
             NotificationCenter.default.addObserver(
                 forName: name,
@@ -241,6 +270,7 @@ final class GuestPersistence {
 /// ends: the caller ends it, or iOS expires it. Ending it twice is harmless.
 @MainActor
 final class BackgroundTaskAssertion: BackgroundCancellable {
+    #if os(iOS)
     private var identifier = UIBackgroundTaskIdentifier.invalid
 
     init(named name: String) {
@@ -254,6 +284,22 @@ final class BackgroundTaskAssertion: BackgroundCancellable {
         UIApplication.shared.endBackgroundTask(identifier)
         identifier = .invalid
     }
+    #elseif os(macOS)
+    private var activity: NSObjectProtocol?
+
+    init(named name: String) {
+        activity = ProcessInfo.processInfo.beginActivity(
+            options: [.userInitiatedAllowingIdleSystemSleep, .latencyCritical],
+            reason: name
+        )
+    }
+
+    func end() {
+        guard let activity else { return }
+        ProcessInfo.processInfo.endActivity(activity)
+        self.activity = nil
+    }
+    #endif
 
     func cancel() {
         end()

@@ -5,7 +5,11 @@ import AVKit
 import CoreMedia
 import CoreVideo
 import SwiftUI
+#if os(iOS)
 import UIKit
+#elseif os(macOS)
+import AppKit
+#endif
 
 /// Hands the newest frame from the runtime's thread to the main thread and
 /// drops the ones it replaced, so a busy main thread never queues frames or
@@ -53,6 +57,7 @@ private let runtimeFrameSink: kernarium_runtime_frame_sink = { context, buffer i
     relay.receive(Unmanaged<CVPixelBuffer>.fromOpaque(buffer).takeUnretainedValue())
 }
 
+#if os(iOS)
 /// The window that keeps the guest running in the background: iOS shows the
 /// guest's display in a floating Picture in Picture window and keeps the
 /// process scheduled for as long as the user leaves it open.
@@ -424,3 +429,30 @@ final class GuestPictureInPictureAnchorView: UIView {
         hosted.frame = bounds
     }
 }
+#elseif os(macOS)
+@MainActor
+final class GuestPictureInPicture: NSObject, PictureInPictureWindow {
+    static let shared = GuestPictureInPicture()
+
+    weak var controller: BackgroundController?
+    var wanted: () -> Bool = { false }
+
+    static var isSupported: Bool { false }
+    var canStart: Bool { false }
+    var isActive: Bool { false }
+
+    func stop() {}
+    func guestRunningChanged(_ running: Bool) {}
+    func refresh() {}
+}
+
+struct GuestPictureInPictureAnchor: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView(frame: .zero)
+        view.isHidden = true
+        return view
+    }
+
+    func updateNSView(_ view: NSView, context: Context) {}
+}
+#endif

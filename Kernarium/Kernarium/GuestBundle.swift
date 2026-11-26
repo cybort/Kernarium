@@ -8,6 +8,7 @@ import Foundation
 enum GuestFlavor: UInt32 {
     case linux = 0
     case android = 1
+    case linuxX86_64 = 2
 }
 
 /// A guest bundle is a directory in Documents holding everything one guest

@@ -39,6 +39,8 @@ struct EmulatorConfiguration: Equatable {
     static let androidDiskSizeEnvironmentKey = "KERNARIUM_ANDROID_DISK_SIZE_GIB"
     static let retinaEnvironmentKey = "KERNARIUM_RETINA_MODE"
     static let autoResizeGuestEnvironmentKey = "KERNARIUM_GPU_AUTO_RESIZE"
+    static let useX86_64EnvironmentKey = "KERNARIUM_X86_64"
+    static let useJITEnvironmentKey = "KERNARIUM_USE_JIT"
     // The three launch parameters of the host GPU's fixed budget
     // B = max(L - A - G - E - S, 352 MiB): A, the application's own
     // expected ceiling; E_rest, the guest side's memory beyond the gadget
@@ -108,6 +110,8 @@ struct EmulatorConfiguration: Equatable {
     static let defaultRetinaMode = false
     static let defaultAutoResizeGuest = true
     static let defaultAndroidBootMode = AndroidBootMode.automatic
+    static let defaultUseX86_64 = false
+    static let defaultUseJIT = false
 
     var vCPUCount: Int
     var guestMemoryMiB: Int
@@ -120,6 +124,8 @@ struct EmulatorConfiguration: Equatable {
     var gpuBudgetApplicationMiB = defaultGPUBudgetApplicationMiB
     var gpuBudgetEngineMiB = defaultGPUBudgetEngineMiB
     var gpuBudgetHeadroomMiB = defaultGPUBudgetHeadroomMiB
+    var useX86_64 = defaultUseX86_64
+    var useJIT = defaultUseJIT
 
     /// The most guest RAM, in MiB, for a vCPU count.
     typealias GuestMemoryBound = (_ vCPUCount: Int) -> Int
@@ -229,6 +235,8 @@ struct EmulatorConfiguration: Equatable {
                 Key.androidBootMode, Int(defaultAndroidBootMode.rawValue)
             ))
         ) ?? defaultAndroidBootMode
+        let storedUseX86_64 = stored(Key.useX86_64, defaultUseX86_64)
+        let storedUseJIT = stored(Key.useJIT, defaultUseJIT)
         let environmentVCPUCount = environmentInteger(
             environment[vCPUEnvironmentKey], in: 1...maximumVCPUCount
         )
@@ -260,6 +268,8 @@ struct EmulatorConfiguration: Equatable {
         let environmentAndroidBootMode = environment[
             AndroidBootMode.environmentKey
         ].flatMap { AndroidBootMode(environmentValue: $0) }
+        let environmentUseX86_64 = environmentFlag(useX86_64EnvironmentKey)
+        let environmentUseJIT = environmentFlag(useJITEnvironmentKey)
 
         let rootfsFilename = RootfsImage.validatedFilename(
             storedRootfsFilename
@@ -312,7 +322,9 @@ struct EmulatorConfiguration: Equatable {
             androidBootMode: environmentAndroidBootMode ?? storedAndroidBootMode,
             gpuBudgetApplicationMiB: gpuBudgetApplicationMiB,
             gpuBudgetEngineMiB: gpuBudgetEngineMiB,
-            gpuBudgetHeadroomMiB: gpuBudgetHeadroomMiB
+            gpuBudgetHeadroomMiB: gpuBudgetHeadroomMiB,
+            useX86_64: environmentUseX86_64 ?? storedUseX86_64,
+            useJIT: environmentUseJIT ?? storedUseJIT
         )
     }
 
@@ -329,6 +341,8 @@ struct EmulatorConfiguration: Equatable {
         defaults.set(retinaMode, forKey: Key.retinaMode)
         defaults.set(autoResizeGuest, forKey: Key.autoResizeGuest)
         defaults.set(androidBootMode.rawValue, forKey: Key.androidBootMode)
+        defaults.set(useX86_64, forKey: Key.useX86_64)
+        defaults.set(useJIT, forKey: Key.useJIT)
     }
 
     private static func normalizedGuestMemoryMiB(_ value: Int) -> Int {
@@ -376,6 +390,8 @@ struct EmulatorConfiguration: Equatable {
         static let retinaMode = "emulator.retinaMode"
         static let autoResizeGuest = "emulator.autoResizeGuest"
         static let androidBootMode = "emulator.androidBootMode"
+        static let useX86_64 = "emulator.useX86_64"
+        static let useJIT = "emulator.useJIT"
     }
 }
 

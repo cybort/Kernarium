@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#if os(iOS)
 import BackgroundTasks
+#endif
 import Combine
 import Foundation
 
@@ -55,11 +57,13 @@ protocol BackgroundJobTask: AnyObject {
     func setTaskCompleted(success: Bool)
 }
 
+#if os(iOS)
 extension BGContinuedProcessingTask: BackgroundJobTask {
     func onExpiration(_ handler: @escaping () -> Void) {
         expirationHandler = handler
     }
 }
+#endif
 
 /// What the job asks of iOS's task scheduler.
 @MainActor
@@ -84,6 +88,7 @@ protocol BackgroundJobScheduling {
 /// The real scheduler.
 @MainActor
 struct SystemBackgroundJobScheduler: BackgroundJobScheduling {
+    #if os(iOS)
     func register(
         identifier: String,
         started: @escaping @MainActor (any BackgroundJobTask) -> Void
@@ -133,6 +138,23 @@ struct SystemBackgroundJobScheduler: BackgroundJobScheduling {
     func cancelRequest(identifier: String) {
         BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: identifier)
     }
+    #elseif os(macOS)
+    func register(
+        identifier: String,
+        started: @escaping @MainActor (any BackgroundJobTask) -> Void
+    ) -> Bool {
+        false
+    }
+
+    func submit(
+        identifier: String,
+        title: String,
+        subtitle: String,
+        refused: @escaping @MainActor (Error) -> Void
+    ) {}
+
+    func cancelRequest(identifier: String) {}
+    #endif
 }
 
 /// The job a user starts to keep their guest working while Kernarium is in the

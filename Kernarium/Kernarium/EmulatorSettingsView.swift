@@ -2,7 +2,11 @@
 
 import Foundation
 import SwiftUI
+#if os(iOS)
 import UIKit
+#elseif os(macOS)
+import AppKit
+#endif
 
 struct EmulatorSettingsView: View {
     @Environment(\.dismiss) private var dismiss
@@ -143,6 +147,30 @@ struct EmulatorSettingsView: View {
                         in: EmulatorConfiguration.overlaySizeRangeGiB
                     )
                     .accessibilityIdentifier("overlaySizeStepper")
+
+                    #if os(macOS)
+                    if !androidBundleSelected {
+                        Toggle(
+                            "x86-64 Linux runtime",
+                            isOn: $configuration.useX86_64
+                        )
+                        .accessibilityIdentifier("useX86_64Toggle")
+                    }
+
+                    Toggle(
+                        "Use JIT execution engine",
+                        isOn: $configuration.useJIT
+                    )
+                    .accessibilityIdentifier("useJITToggle")
+
+                    Text(
+                        "Enables native MAP_JIT execution on macOS. " +
+                            "x86-64 Linux guests use FEXCore JIT when " +
+                            "bundled with the x86-64 runtime."
+                    )
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    #endif
                 }
 
                 // Unlike the rest of the form this applies at once, whatever
@@ -169,11 +197,19 @@ struct EmulatorSettingsView: View {
 
                     if microphone.isOn, microphone.access == .denied {
                         Button("Open Settings") {
+                            #if os(iOS)
                             if let url = URL(
                                 string: UIApplication.openSettingsURLString
                             ) {
                                 UIApplication.shared.open(url)
                             }
+                            #elseif os(macOS)
+                            if let url = URL(
+                                string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone"
+                            ) {
+                                NSWorkspace.shared.open(url)
+                            }
+                            #endif
                         }
                         .accessibilityIdentifier("microphoneOpenSettingsButton")
                     }
@@ -215,6 +251,7 @@ struct EmulatorSettingsView: View {
                     )
                 }
 
+                #if os(iOS)
                 Section("Background") {
                     Picker(
                         "When Kernarium is in the background",
@@ -252,13 +289,19 @@ struct EmulatorSettingsView: View {
                         forGuest: filename
                     )
                 }
+                #endif
 
                 Section {
                     Text("Changes take effect the next time the app launches.")
                 }
             }
             .navigationTitle("Emulator settings")
+            #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
+            #elseif os(macOS)
+            .formStyle(.grouped)
+            .frame(minWidth: 440, minHeight: 420)
+            #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") {

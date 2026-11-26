@@ -2,8 +2,9 @@
 
 import Combine
 import Foundation
-import GhosttyTerminal
 import SwiftUI
+#if os(iOS)
+import GhosttyTerminal
 import UIKit
 
 /// The guest serial console, rendered by Ghostty over a host-managed byte
@@ -307,3 +308,198 @@ struct SerialConsoleView: UIViewRepresentable {
         (view.terminal.delegate as? SerialConsoleController)?.detach(view.terminal)
     }
 }
+#elseif os(macOS)
+import AppKit
+
+@MainActor
+final class SerialConsoleController: ObservableObject {
+    typealias InputSink = @Sendable (Data) -> Void
+
+    private static let maximumScrollbackCharacters = 200_000
+    private let inputSink: InputSink
+    private var isObserving = false
+    private var buffer = ""
+    private weak var textView: SerialConsoleTextView?
+    @Published private(set) var isFocused = false
+
+    convenience init() {
+        self.init(input: { SerialConsoleController.sendToGuest($0) })
+        startObserving()
+    }
+
+    init(input: @escaping InputSink) {
+        inputSink = input
+    }
+
+    func startObserving() {
+        guard !isObserving else { return }
+        isObserving = true
+        kernarium_runtime_loader_set_console_output_handler {
+            @Sendable [weak self] data in
+            MainActor.assumeIsolated {
+                self?.receive(data)
+            }
+        }
+    }
+
+    func stopObserving() {
+        guard isObserving else { return }
+        isObserving = false
+        kernarium_runtime_loader_set_console_output_handler(nil)
+    }
+
+    func attach(_ view: SerialConsoleTextView) {
+        textView = view
+        view.onInput = { [weak self] data in
+            self?.inputSink(data)
+        }
+        view.onFocusChange = { [weak self] focused in
+            if self?.isFocused != focused {
+                self?.isFocused = focused
+            }
+        }
+        if view.string != buffer {
+            view.string = buffer
+            view.scrollToEndOfDocument(nil)
+        }
+    }
+
+    func detach(_ view: SerialConsoleTextView) {
+        view.onInput = nil
+        view.onFocusChange = nil
+        if textView === view {
+            textView = nil
+        }
+    }
+
+    func becomeFirstResponder() {
+        guard let textView else { return }
+        textView.window?.makeFirstResponder(textView)
+    }
+
+    func resignFirstResponder() {
+        guard let textView, textView.window?.firstResponder === textView else {
+            return
+        }
+        textView.window?.makeFirstResponder(nil)
+    }
+
+    func receive(_ data: Data) {
+        guard !data.isEmpty else { return }
+        let text = String(decoding: data, as: UTF8.self)
+        buffer.append(text)
+        if buffer.count > Self.maximumScrollbackCharacters {
+            buffer.removeFirst(buffer.count - Self.maximumScrollbackCharacters)
+        }
+        guard let textView else { return }
+        textView.string = buffer
+        textView.scrollToEndOfDocument(nil)
+    }
+
+    nonisolated static func sendToGuest(_ data: Data) {
+        let result = data.withUnsafeBytes { buffer -> Int32 in
+            guard let baseAddress = buffer.baseAddress else { return 0 }
+            return kernarium_runtime_loader_send_console_input(
+                baseAddress,
+                buffer.count
+            )
+        }
+        if result != 0 {
+            print("Kernarium: serial console input failed: \(result)")
+        }
+    }
+}
+
+final class SerialConsoleTextView: NSTextView {
+    var onInput: ((Data) -> Void)?
+    var onFocusChange: ((Bool) -> Void)?
+
+    override var acceptsFirstResponder: Bool { true }
+
+    override func becomeFirstResponder() -> Bool {
+        let accepted = super.becomeFirstResponder()
+        if accepted { onFocusChange?(true) }
+        return accepted
+    }
+
+    override func resignFirstResponder() -> Bool {
+        let resigned = super.resignFirstResponder()
+        if resigned { onFocusChange?(false) }
+        return resigned
+    }
+
+    override func keyDown(with event: NSEvent) {
+        if event.modifierFlags.contains(.command) {
+            super.keyDown(with: event)
+            return
+        }
+        if let bytes = Self.encodedBytes(for: event), !bytes.isEmpty {
+            onInput?(bytes)
+        }
+    }
+
+    private static func encodedBytes(for event: NSEvent) -> Data? {
+        switch event.keyCode {
+        case 36, 76: return Data([0x0d])
+        case 48: return Data([0x09])
+        case 51: return Data([0x7f])
+        case 53: return Data([0x1b])
+        case 123: return Data([0x1b, 0x5b, 0x44])
+        case 124: return Data([0x1b, 0x5b, 0x43])
+        case 125: return Data([0x1b, 0x5b, 0x42])
+        case 126: return Data([0x1b, 0x5b, 0x41])
+        default:
+            break
+        }
+        guard let chars = event.characters, !chars.isEmpty else { return nil }
+        return Data(chars.utf8)
+    }
+}
+
+struct SerialConsoleView: NSViewRepresentable {
+    static let accessibilityIdentifier = "serialConsoleView"
+
+    let controller: SerialConsoleController
+    let isVisible: Bool
+
+    func makeNSView(context: Context) -> NSScrollView {
+        let scrollView = NSScrollView(frame: .zero)
+        scrollView.hasVerticalScroller = true
+        scrollView.borderType = .noBorder
+        scrollView.drawsBackground = true
+        scrollView.backgroundColor = NSColor(white: 0.12, alpha: 1.0)
+
+        let textView = SerialConsoleTextView(frame: .zero)
+        textView.isEditable = false
+        textView.isSelectable = true
+        textView.isRichText = false
+        textView.font = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
+        textView.textColor = NSColor(white: 0.9, alpha: 1.0)
+        textView.backgroundColor = NSColor(white: 0.12, alpha: 1.0)
+        textView.autoresizingMask = [.width]
+        textView.setAccessibilityIdentifier(Self.accessibilityIdentifier)
+
+        scrollView.documentView = textView
+        controller.attach(textView)
+        return scrollView
+    }
+
+    func updateNSView(_ scrollView: NSScrollView, context: Context) {
+        guard let textView = scrollView.documentView as? SerialConsoleTextView else {
+            return
+        }
+        controller.attach(textView)
+    }
+
+    static func dismantleNSView(
+        _ scrollView: NSScrollView,
+        coordinator: ()
+    ) {
+        guard let textView = scrollView.documentView as? SerialConsoleTextView else {
+            return
+        }
+        textView.onInput = nil
+        textView.onFocusChange = nil
+    }
+}
+#endif
