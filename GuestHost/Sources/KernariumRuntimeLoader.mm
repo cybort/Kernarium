@@ -276,6 +276,8 @@ __attribute__((constructor)) void isolateGuestTimerFromApplicationThreads()
         return @"KRuntime_";
     case KERNARIUM_RUNTIME_GUEST_ANDROID:
         return @"KRuntime_Android_";
+    case KERNARIUM_RUNTIME_GUEST_LINUX_X86_64:
+        return @"KRuntime_x86_64_";
     default:
         return nil;
     }

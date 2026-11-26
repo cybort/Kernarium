@@ -5,7 +5,11 @@ import Foundation
 import GuestHostCore
 import MetalKit
 import SwiftUI
+#if os(iOS)
 import UIKit
+#elseif os(macOS)
+import AppKit
+#endif
 
 struct GuestDisplayGeometry {
     let pixelSize: CGSize
@@ -32,6 +36,7 @@ struct GuestDisplayAccessibility: Equatable {
     var takesFocus = false
 }
 
+#if os(iOS)
 struct GuestDisplayView: UIViewControllerRepresentable {
     /// Kernarium's on-screen text: the guest's view then takes characters
     /// (`TextGuestMetalView`) and this says whether the system keyboard shows.
@@ -782,3 +787,565 @@ final class TextGuestMetalView: GuestMetalView, UIKeyInput {
         kernarium_runtime_loader_send_key(code, pressed ? 1 : 0)
     }
 }
+#elseif os(macOS)
+struct GuestDisplayView: NSViewControllerRepresentable {
+    var keyboardVisible: Binding<Bool>?
+    let scale: GuestDisplayScale
+    var accessibility: GuestDisplayAccessibility?
+    var touchDidBegin: (@MainActor () -> Void)?
+    var hardwareInput: GuestHardwareInput?
+    var hardwareFocus = false
+    var contactDidChange: (@MainActor (_ slot: Int, _ pressed: Bool) -> Void)?
+    let viewDidLayout: @MainActor (
+        GuestMetalView,
+        GuestDisplayGeometry
+    ) -> Void
+
+    func makeNSViewController(context: Context) -> GuestDisplayViewController {
+        let device = MTLCreateSystemDefaultDevice()
+        let view: GuestMetalView = keyboardVisible == nil
+            ? GuestMetalView(frame: .zero, device: device)
+            : TextGuestMetalView(frame: .zero, device: device)
+        view.viewDidLayout = viewDidLayout
+        view.touchDidBegin = touchDidBegin
+        view.contactDidChange = contactDidChange
+        view.scale = scale
+        view.isPaused = true
+        view.enableSetNeedsDisplay = true
+        view.autoResizeDrawable = false
+        view.hardwareInput = hardwareInput
+        view.applyAccessibility(accessibility)
+        return GuestDisplayViewController(metalView: view)
+    }
+
+    func updateNSViewController(
+        _ controller: GuestDisplayViewController,
+        context: Context
+    ) {
+        let view = controller.metalView
+        view.touchDidBegin = touchDidBegin
+        view.contactDidChange = contactDidChange
+        view.scale = scale
+        view.hardwareInput = hardwareInput
+        view.applyAccessibility(accessibility)
+        if let keyboardVisible {
+            view.setKeyboardVisible(keyboardVisible.wrappedValue)
+        } else {
+            view.setHardwareFocus(hardwareFocus)
+        }
+        view.reportLayout()
+    }
+
+    static func dismantleNSViewController(
+        _ controller: GuestDisplayViewController,
+        coordinator: ()
+    ) {
+        controller.metalView.cancelTrackedTouches()
+        controller.metalView.finishHostResize()
+        controller.metalView.hardwareInput = nil
+        controller.metalView.window?.makeFirstResponder(nil)
+    }
+}
+
+final class GuestDisplayViewController: NSViewController {
+    let metalView: GuestMetalView
+    private var resizeObservers: [NSObjectProtocol] = []
+
+    init(metalView: GuestMetalView) {
+        self.metalView = metalView
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func loadView() {
+        view = metalView
+    }
+
+    override func viewDidAppear() {
+        super.viewDidAppear()
+        guard resizeObservers.isEmpty, let window = view.window else { return }
+        let center = NotificationCenter.default
+        resizeObservers = [
+            center.addObserver(
+                forName: NSWindow.willStartLiveResizeNotification,
+                object: window,
+                queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated { self?.metalView.beginHostResize() }
+            },
+            center.addObserver(
+                forName: NSWindow.didEndLiveResizeNotification,
+                object: window,
+                queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated { self?.metalView.finishHostResize() }
+            },
+        ]
+    }
+
+    override func viewWillDisappear() {
+        super.viewWillDisappear()
+        for observer in resizeObservers {
+            NotificationCenter.default.removeObserver(observer)
+        }
+        resizeObservers.removeAll()
+    }
+}
+
+private extension Notification.Name {
+    static let guestDisplayResizeWillBegin = Notification.Name(
+        "org.linux-um-darwin.guest-display-resize-will-begin"
+    )
+    static let guestDisplayResizeDidEnd = Notification.Name(
+        "org.linux-um-darwin.guest-display-resize-did-end"
+    )
+}
+
+private enum MacKeyCodeMaps {
+    static let ansiToLinux: [UInt16: UInt16] = [
+        0: 30, 1: 31, 2: 32, 3: 33, 4: 35, 5: 34, 6: 44, 7: 45, 8: 46, 9: 47,
+        11: 48, 12: 16, 13: 17, 14: 18, 15: 19, 16: 21, 17: 20, 18: 2, 19: 3,
+        20: 4, 21: 5, 22: 7, 23: 6, 24: 13, 25: 10, 26: 8, 27: 12, 28: 9, 29: 11,
+        30: 27, 31: 24, 32: 22, 33: 26, 34: 23, 35: 25, 36: 28, 37: 38, 38: 36,
+        39: 40, 40: 37, 41: 39, 42: 43, 43: 51, 44: 53, 45: 49, 46: 50, 47: 52,
+        48: 15, 49: 57, 50: 41, 51: 14, 53: 1, 54: 126, 55: 125, 56: 42, 57: 58,
+        58: 56, 59: 29, 60: 54, 61: 100, 62: 97, 65: 83, 67: 55, 69: 78, 71: 69,
+        75: 98, 76: 96, 78: 74, 81: 117, 82: 82, 83: 79, 84: 80, 85: 81, 86: 75,
+        87: 76, 88: 77, 89: 71, 91: 72, 92: 73, 96: 63, 97: 64, 98: 65, 99: 61,
+        100: 66, 101: 67, 103: 87, 109: 68, 111: 88, 114: 110, 115: 102, 116: 104,
+        117: 111, 118: 62, 119: 107, 120: 60, 121: 109, 122: 59, 123: 105,
+        124: 106, 125: 108, 126: 103,
+    ]
+
+    static let ansiToHidUsage: [UInt16: UInt32] = [
+        0: 0x04, 1: 0x16, 2: 0x07, 3: 0x09, 4: 0x0B, 5: 0x0A, 6: 0x1D, 7: 0x1B,
+        8: 0x06, 9: 0x19, 11: 0x05, 12: 0x14, 13: 0x1A, 14: 0x08, 15: 0x15,
+        16: 0x1C, 17: 0x17, 18: 0x1E, 19: 0x1F, 20: 0x20, 21: 0x21, 22: 0x23,
+        23: 0x22, 24: 0x2E, 25: 0x26, 26: 0x24, 27: 0x2D, 28: 0x25, 29: 0x27,
+        30: 0x30, 31: 0x12, 32: 0x18, 33: 0x2F, 34: 0x0C, 35: 0x13, 36: 0x28,
+        37: 0x0F, 38: 0x0D, 39: 0x34, 40: 0x0E, 41: 0x33, 42: 0x31, 43: 0x36,
+        44: 0x38, 45: 0x11, 46: 0x10, 47: 0x37, 48: 0x2B, 49: 0x2C, 50: 0x35,
+        51: 0x2A, 53: 0x29, 54: 0xE7, 55: 0xE3, 56: 0xE1, 57: 0x39, 58: 0xE2,
+        59: 0xE0, 60: 0xE5, 61: 0xE6, 62: 0xE4, 65: 0x63, 67: 0x55, 69: 0x57,
+        71: 0x53, 75: 0x54, 76: 0x58, 78: 0x56, 81: 0x67, 82: 0x62, 83: 0x59,
+        84: 0x5A, 85: 0x5B, 86: 0x5C, 87: 0x5D, 88: 0x5E, 89: 0x5F, 91: 0x60,
+        92: 0x61, 96: 0x3E, 97: 0x3F, 98: 0x40, 99: 0x3C, 100: 0x41, 101: 0x42,
+        103: 0x44, 109: 0x43, 111: 0x45, 114: 0x49, 115: 0x4A, 116: 0x4B,
+        117: 0x4C, 118: 0x3D, 119: 0x4D, 120: 0x3B, 121: 0x4E, 122: 0x3A,
+        123: 0x50, 124: 0x4F, 125: 0x51, 126: 0x52,
+    ]
+
+    static let deviceModifierBits: [UInt16: UInt] = [
+        59: 0x0000_0001, // left control
+        56: 0x0000_0002, // left shift
+        60: 0x0000_0004, // right shift
+        55: 0x0000_0008, // left command
+        54: 0x0000_0010, // right command
+        58: 0x0000_0020, // left option
+        61: 0x0000_0040, // right option
+        62: 0x0000_2000, // right control
+    ]
+}
+
+class GuestMetalView: MTKView {
+    var viewDidLayout: (@MainActor (
+        GuestMetalView,
+        GuestDisplayGeometry
+    ) -> Void)?
+    var touchDidBegin: (@MainActor () -> Void)?
+    var contactDidChange: (@MainActor (_ slot: Int, _ pressed: Bool) -> Void)?
+    var scale = GuestDisplayScale.points
+    @objc private(set) var umlGuestResizeInProgress = false
+    private var touchContacts = GuestTouchContacts<Int>()
+    private var guestContentSize: CGSize?
+    private var hardwareFocusWanted = false
+    private var trackingArea: NSTrackingArea?
+    private var windowObserver: NSObjectProtocol?
+    private var cursorHidden = false
+    private var pointerActiveOnGuest = false
+    private var heldLinuxKeys = Set<UInt16>()
+
+    var hardwareInput: GuestHardwareInput? {
+        didSet {
+            guard hardwareInput !== oldValue else { return }
+            if let oldValue, oldValue.pointerStyleOwner == nil || oldValue.pointerStyleOwner === self {
+                oldValue.releaseAll()
+                oldValue.hidesSystemPointerDidChange = nil
+                oldValue.pointerStyleOwner = nil
+            }
+            if let hardwareInput {
+                hardwareInput.pointerStyleOwner = self
+                hardwareInput.hidesSystemPointerDidChange = { [weak self] in self?.pointerStyleDidChange() }
+            }
+            pointerStyleDidChange()
+        }
+    }
+
+    override init(frame frameRect: NSRect, device: MTLDevice?) {
+        super.init(frame: frameRect, device: device)
+        wantsLayer = true
+        layer?.contentsGravity = .resizeAspect
+        layer?.backgroundColor = NSColor.black.cgColor
+    }
+
+    required init(coder: NSCoder) {
+        super.init(coder: coder)
+        wantsLayer = true
+        layer?.contentsGravity = .resizeAspect
+        layer?.backgroundColor = NSColor.black.cgColor
+    }
+
+    override var acceptsFirstResponder: Bool { true }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let trackingArea {
+            removeTrackingArea(trackingArea)
+        }
+        let area = NSTrackingArea(
+            rect: bounds,
+            options: [.activeInKeyWindow, .mouseMoved, .mouseEnteredAndExited, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        trackingArea = area
+    }
+
+    override func layout() {
+        super.layout()
+        reportLayout()
+        pointerStyleDidChange()
+    }
+
+    func reportLayout() {
+        let backingScale = Double(window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2.0)
+        guard let layout = GuestDisplayLayout(
+            scale: scale, points: bounds.size, nativeScale: backingScale
+        ) else { return }
+        drawableSize = layout.pixelSize
+        viewDidLayout?(
+            self,
+            GuestDisplayGeometry(
+                pixelSize: layout.pixelSize,
+                dotsPerInch: UInt32(layout.dotsPerInch)
+            )
+        )
+    }
+
+    func beginHostResize() {
+        guard !umlGuestResizeInProgress else { return }
+        umlGuestResizeInProgress = true
+        NotificationCenter.default.post(name: .guestDisplayResizeWillBegin, object: self)
+    }
+
+    func finishHostResize() {
+        guard umlGuestResizeInProgress else { return }
+        reportLayout()
+        umlGuestResizeInProgress = false
+        NotificationCenter.default.post(name: .guestDisplayResizeDidEnd, object: self)
+    }
+
+    @objc(umlSetGuestDisplayWidth:height:)
+    func setGuestDisplay(width: UInt32, height: UInt32) {
+        cancelTrackedTouches()
+        defer { pointerStyleDidChange() }
+        guard width > 0, height > 0 else {
+            guestContentSize = nil
+            return
+        }
+        guestContentSize = CGSize(width: CGFloat(width), height: CGFloat(height))
+    }
+
+    func applyAccessibility(_ accessibility: GuestDisplayAccessibility?) {
+        setAccessibilityElement(accessibility != nil)
+        setAccessibilityLabel(accessibility?.label)
+        setAccessibilityValue(accessibility?.value)
+        setAccessibilityHelp(accessibility?.hint)
+    }
+
+    func setKeyboardVisible(_ visible: Bool) {
+        if visible {
+            window?.makeFirstResponder(self)
+        }
+    }
+
+    func setHardwareFocus(_ wanted: Bool) {
+        guard hardwareInput != nil || !wanted else { return }
+        hardwareFocusWanted = wanted
+        if wanted {
+            window?.makeFirstResponder(self)
+        } else if window?.firstResponder === self {
+            window?.makeFirstResponder(nil)
+        }
+    }
+
+    func cancelTrackedTouches() {
+        sendTouchEvents(touchContacts.cancelAll())
+        pointerActiveOnGuest = false
+        setCursorHidden(false)
+    }
+
+    func pointerStyleDidChange() {
+        if hardwareInput?.hidesSystemPointer != true {
+            setCursorHidden(false)
+        }
+    }
+
+    private func setCursorHidden(_ hidden: Bool) {
+        guard cursorHidden != hidden else { return }
+        cursorHidden = hidden
+        if hidden {
+            NSCursor.hide()
+        } else {
+            NSCursor.unhide()
+        }
+    }
+
+    private func topLeftPoint(from event: NSEvent) -> CGPoint {
+        let p = convert(event.locationInWindow, from: nil)
+        return CGPoint(x: p.x, y: bounds.height - p.y)
+    }
+
+    private func touchGeometry() -> GuestTouchGeometry? {
+        GuestTouchGeometry(
+            coordinateSpace: .touchscreen,
+            boundsSize: bounds.size,
+            drawableSize: drawableSize,
+            contentSize: guestContentSize ?? drawableSize
+        )
+    }
+
+    private func pointerMapping() -> GuestPointerMapping? {
+        GuestPointerMapping(
+            boundsSize: bounds.size,
+            drawableSize: drawableSize,
+            contentSize: guestContentSize ?? drawableSize
+        )
+    }
+
+    private func sendTouchEvents(_ events: [GuestTouchContactEvent]) {
+        for contact in events {
+            if contact.event.cancelled {
+                kernarium_runtime_loader_cancel_touch(contact.slot)
+                contactDidChange?(Int(contact.slot), false)
+                continue
+            }
+            kernarium_runtime_loader_send_touch(
+                contact.slot,
+                contact.event.x,
+                contact.event.y,
+                contact.event.pressed ? 1 : 0
+            )
+            contactDidChange?(Int(contact.slot), contact.event.pressed)
+        }
+    }
+
+    private static func normalizedButtons(from mask: Int) -> UInt32 {
+        var result: UInt32 = 0
+        if (mask & (1 << 0)) != 0 { result |= UInt32(KERNARIUM_RUNTIME_BUTTON_PRIMARY) }
+        if (mask & (1 << 1)) != 0 { result |= UInt32(KERNARIUM_RUNTIME_BUTTON_SECONDARY) }
+        if (mask & (1 << 2)) != 0 { result |= UInt32(KERNARIUM_RUNTIME_BUTTON_MIDDLE) }
+        if (mask & (1 << 3)) != 0 { result |= UInt32(KERNARIUM_RUNTIME_BUTTON_BACK) }
+        if (mask & (1 << 4)) != 0 { result |= UInt32(KERNARIUM_RUNTIME_BUTTON_FORWARD) }
+        return result
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if let windowObserver {
+            NotificationCenter.default.removeObserver(windowObserver)
+            self.windowObserver = nil
+        }
+        if let window {
+            window.acceptsMouseMovedEvents = true
+            windowObserver = NotificationCenter.default.addObserver(
+                forName: NSWindow.didResignKeyNotification,
+                object: window,
+                queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated { self?.releaseAllInputs() }
+            }
+            if hardwareFocusWanted {
+                window.makeFirstResponder(self)
+            }
+        } else {
+            releaseAllInputs()
+        }
+    }
+
+    private func releaseAllInputs() {
+        cancelTrackedTouches()
+        hardwareInput?.releaseAll()
+        for code in heldLinuxKeys {
+            kernarium_runtime_loader_send_key(code, 0)
+        }
+        heldLinuxKeys.removeAll()
+    }
+
+    override func resignFirstResponder() -> Bool {
+        hardwareInput?.releaseKeys()
+        for code in heldLinuxKeys {
+            kernarium_runtime_loader_send_key(code, 0)
+        }
+        heldLinuxKeys.removeAll()
+        return super.resignFirstResponder()
+    }
+
+    // MARK: Mouse / Touch
+
+    override func mouseMoved(with event: NSEvent) {
+        let point = topLeftPoint(from: event)
+        let position = pointerMapping()?.position(of: point)
+        let inside = position?.inside == true
+        setCursorHidden(hardwareInput?.hidesSystemPointer == true && inside)
+        hardwareInput?.hover(position, at: point, beginning: false)
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        setCursorHidden(false)
+        hardwareInput?.hover(nil, at: nil, beginning: false)
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        window?.makeFirstResponder(self)
+        let point = topLeftPoint(from: event)
+        if let hardwareInput, hardwareInput.isActive, hardwareInput.routesPointer {
+            pointerActiveOnGuest = true
+            hardwareInput.pointerTouch(
+                .began,
+                at: pointerMapping()?.position(of: point),
+                buttons: Self.normalizedButtons(from: NSEvent.pressedMouseButtons)
+            )
+        } else {
+            hardwareInput?.pointerTouchBeganUnrouted()
+            sendTouchEvents(touchContacts.begin(0, at: point, geometry: touchGeometry()))
+        }
+        touchDidBegin?()
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        let point = topLeftPoint(from: event)
+        if pointerActiveOnGuest, let hardwareInput {
+            hardwareInput.pointerTouch(
+                .moved,
+                at: pointerMapping()?.position(of: point),
+                buttons: Self.normalizedButtons(from: NSEvent.pressedMouseButtons)
+            )
+        } else {
+            sendTouchEvents(touchContacts.move(0, through: [point], geometry: touchGeometry()))
+        }
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        let point = topLeftPoint(from: event)
+        if pointerActiveOnGuest, let hardwareInput {
+            pointerActiveOnGuest = false
+            hardwareInput.pointerTouch(
+                .ended,
+                at: pointerMapping()?.position(of: point),
+                buttons: Self.normalizedButtons(from: NSEvent.pressedMouseButtons)
+            )
+        } else {
+            sendTouchEvents(touchContacts.end(0, at: point, geometry: touchGeometry()))
+        }
+    }
+
+    override func rightMouseDown(with event: NSEvent) { handleSecondaryMouse(event, phase: .began) }
+    override func rightMouseDragged(with event: NSEvent) { handleSecondaryMouse(event, phase: .moved) }
+    override func rightMouseUp(with event: NSEvent) { handleSecondaryMouse(event, phase: .ended) }
+    override func otherMouseDown(with event: NSEvent) { handleSecondaryMouse(event, phase: .began) }
+    override func otherMouseDragged(with event: NSEvent) { handleSecondaryMouse(event, phase: .moved) }
+    override func otherMouseUp(with event: NSEvent) { handleSecondaryMouse(event, phase: .ended) }
+
+    private func handleSecondaryMouse(_ event: NSEvent, phase: GuestPointerTracker.Phase) {
+        guard let hardwareInput, hardwareInput.isActive, hardwareInput.routesPointer else { return }
+        let point = topLeftPoint(from: event)
+        hardwareInput.pointerTouch(
+            phase,
+            at: pointerMapping()?.position(of: point),
+            buttons: Self.normalizedButtons(from: NSEvent.pressedMouseButtons)
+        )
+    }
+
+    override func scrollWheel(with event: NSEvent) {
+        guard let hardwareInput else { return }
+        let translation = CGPoint(x: event.scrollingDeltaX, y: event.scrollingDeltaY)
+        let beginning = event.phase == .began
+        hardwareInput.scroll(
+            translation: translation,
+            continuous: event.hasPreciseScrollingDeltas,
+            beginning: beginning
+        )
+    }
+
+    // MARK: Keyboard
+
+    override func keyDown(with event: NSEvent) {
+        if let hardwareInput {
+            guard let usage = MacKeyCodeMaps.ansiToHidUsage[event.keyCode] else { return }
+            hardwareInput.keyDown(usage: usage, alphaShift: event.modifierFlags.contains(.capsLock))
+            return
+        }
+        if let code = MacKeyCodeMaps.ansiToLinux[event.keyCode] {
+            heldLinuxKeys.insert(code)
+            kernarium_runtime_loader_send_key(code, 1)
+        }
+    }
+
+    override func keyUp(with event: NSEvent) {
+        if let hardwareInput {
+            guard let usage = MacKeyCodeMaps.ansiToHidUsage[event.keyCode] else { return }
+            hardwareInput.keyUp(usage: usage)
+            return
+        }
+        if let code = MacKeyCodeMaps.ansiToLinux[event.keyCode] {
+            heldLinuxKeys.remove(code)
+            kernarium_runtime_loader_send_key(code, 0)
+        }
+    }
+
+    override func flagsChanged(with event: NSEvent) {
+        let keyCode = event.keyCode
+        let isCapsLock = keyCode == 57
+        let pressed: Bool
+        if isCapsLock {
+            pressed = event.modifierFlags.contains(.capsLock)
+        } else if let bit = MacKeyCodeMaps.deviceModifierBits[keyCode] {
+            pressed = (event.modifierFlags.rawValue & bit) != 0
+        } else {
+            return
+        }
+        if let hardwareInput {
+            guard let usage = MacKeyCodeMaps.ansiToHidUsage[keyCode] else { return }
+            if isCapsLock {
+                hardwareInput.keyDown(usage: usage, alphaShift: pressed)
+                hardwareInput.keyUp(usage: usage)
+            } else if pressed {
+                hardwareInput.keyDown(usage: usage, alphaShift: event.modifierFlags.contains(.capsLock))
+            } else {
+                hardwareInput.keyUp(usage: usage)
+            }
+            return
+        }
+        if let code = MacKeyCodeMaps.ansiToLinux[keyCode] {
+            if isCapsLock {
+                kernarium_runtime_loader_send_key(code, 1)
+                kernarium_runtime_loader_send_key(code, 0)
+            } else if pressed {
+                heldLinuxKeys.insert(code)
+                kernarium_runtime_loader_send_key(code, 1)
+            } else {
+                heldLinuxKeys.remove(code)
+                kernarium_runtime_loader_send_key(code, 0)
+            }
+        }
+    }
+}
+
+final class TextGuestMetalView: GuestMetalView {}
+#endif

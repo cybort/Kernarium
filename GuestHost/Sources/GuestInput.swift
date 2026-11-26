@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+import CoreGraphics
 import Foundation
-import UIKit
 
 /// The coordinates the guest's touchscreen takes, in a space of `size`
 /// positions on each axis.

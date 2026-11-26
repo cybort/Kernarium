@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 import SwiftUI
+#if os(macOS)
+import AppKit
+#endif
 
 /// Whether a window scene fills its screen, and so has no window controls
 /// over its content: Full Screen Apps, and a window zoomed to the screen,
@@ -14,12 +17,14 @@ enum SceneCoverage {
             && abs(sceneSize.height - screenSize.height) < 0.5
     }
 
+    #if os(iOS)
     static func covers(_ scene: UIWindowScene) -> Bool {
         covers(
             sceneSize: scene.effectiveGeometry.coordinateSpace.bounds.size,
             screenSize: scene.screen.bounds.size
         )
     }
+    #endif
 
     /// The edges whose corner offset the guest view takes: the top, which
     /// the window controls overlay, unless the scene covers the screen.
@@ -28,6 +33,7 @@ enum SceneCoverage {
     }
 }
 
+#if os(iOS)
 /// Reports, now and whenever the scene's geometry changes, whether the
 /// scene the view is in covers its screen. The system's corner offset keeps
 /// describing a window after Multitasking switches the scene to Full Screen
@@ -80,3 +86,35 @@ final class SceneCoverageView: UIView {
         }
     }
 }
+#elseif os(macOS)
+/// macOS windows place traffic-light controls in the title bar rather than
+/// overlaying guest content, so the display never needs the iPadOS top corner
+/// offset.
+struct SceneCoverageReader: NSViewRepresentable {
+    let report: @MainActor (Bool) -> Void
+
+    func makeNSView(context: Context) -> SceneCoverageView {
+        let view = SceneCoverageView()
+        view.report = report
+        return view
+    }
+
+    func updateNSView(_ view: SceneCoverageView, context: Context) {
+        view.report = report
+    }
+}
+
+final class SceneCoverageView: NSView {
+    var report: (@MainActor (Bool) -> Void)?
+    private var reported = false
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        guard !reported else { return }
+        reported = true
+        DispatchQueue.main.async { [weak self] in
+            self?.report?(true)
+        }
+    }
+}
+#endif
