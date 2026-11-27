@@ -196,6 +196,7 @@ import functools
 import json
 import os
 import plistlib
+import xml.parsers.expat
 import re
 import struct
 import subprocess
@@ -634,21 +635,51 @@ def info_problems(info: dict) -> list[str]:
     return found
 
 
+def resources_dir(bundle: Path) -> Path:
+    """The directory that holds one bundle's loose resources and `.lproj`
+    folders: the bundle itself in the iOS layout, its Contents/Resources in
+    the macOS one."""
+    base = bundle_root(bundle)
+    resources = base / "Resources"
+    return resources if resources.is_dir() else base
+
+
+def bundle_root(bundle: Path) -> Path:
+    """The directory that holds one bundle's Info.plist, executable and
+    resources: the bundle itself in the iOS layout, its Contents in the
+    macOS one."""
+    contents = bundle / "Contents"
+    return contents if (contents / "Info.plist").is_file() else bundle
+
+
 def executables_of(bundle: Path) -> list[Path]:
     """The executable of one bundle, if its Info.plist names one."""
     try:
-        with (bundle / "Info.plist").open("rb") as handle:
+        with (bundle_root(bundle) / "Info.plist").open("rb") as handle:
             name = plistlib.load(handle).get("CFBundleExecutable")
-    except (OSError, plistlib.InvalidFileException, ValueError):
+    except (OSError, plistlib.InvalidFileException, ValueError, ExpatError):
         return []
-    return [bundle / name] if isinstance(name, str) and (bundle / name).is_file() else []
+    if not isinstance(name, str):
+        return []
+    contents = bundle_root(bundle)
+    host = next(
+        (candidate for candidate in (contents / name, contents / "MacOS" / name) if candidate.is_file()),
+        None,
+    )
+    if host is None:
+        return []
+    # A Debug macOS application keeps its code in an adjacent debug dylib that
+    # the stub executable only loads; the checks read the code, so the dylib
+    # belongs with the executable.
+    return [host, *sorted(host.parent.glob(f"{host.stem}.debug.dylib"))]
 
 
 def executables(app: Path) -> list[Path]:
     """The executables of the application and of its embedded frameworks."""
+    base = bundle_root(app)
     return [
         binary
-        for bundle in [app, *sorted((app / "Frameworks").glob("*.framework"))]
+        for bundle in [base, *sorted((base / "Frameworks").glob("*.framework"))]
         for binary in executables_of(bundle)
     ]
 
@@ -852,7 +883,7 @@ def localized_jit_text(app: Path) -> list[str]:
         raw = table.read_bytes()
         try:
             texts = strings_in(plistlib.loads(raw))
-        except (plistlib.InvalidFileException, ValueError, OverflowError):
+        except (plistlib.InvalidFileException, ValueError, OverflowError, ExpatError):
             # An old-style text file: UTF-16 with a mark, or UTF-8.
             texts = [raw.decode("utf-16" if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8", errors="replace")]
         for text in texts:
@@ -1010,7 +1041,7 @@ def scan_bundle(app: Path, scans: set[Scan]) -> dict[Scan, list[str]]:
                 if wholes and path.suffix in WHOLE_STRING_SUFFIXES and size <= WHOLE_STRING_LIMIT:
                     try:
                         texts = {text.lower() for text in strings_in(plistlib.loads(path.read_bytes()))}
-                    except (plistlib.InvalidFileException, ValueError, OverflowError):
+                    except (plistlib.InvalidFileException, ValueError, OverflowError, ExpatError):
                         texts = set()
                     for scan in wholes:
                         if scan.whole in texts:
@@ -1110,7 +1141,7 @@ def bundle_tree(app: Path) -> BundleTree:
                 elif name == "Assets.car":
                     data = path.read_bytes()
                     catalog_names[relative] = frozenset(item for item in RESOURCE_NAMES if item in data)
-            except (OSError, plistlib.InvalidFileException, ValueError, OverflowError):
+            except (OSError, plistlib.InvalidFileException, ValueError, OverflowError, ExpatError):
                 continue
     return BundleTree(tuple(sorted(directories)), plist_keys, catalog_names)
 
@@ -1130,6 +1161,11 @@ def catalog_holders(app: Path, name: bytes) -> list[str]:
     return sorted(path for path, names in bundle_tree(app).catalog_names.items() if name in names)
 
 
+# Xcode's Python 3.9 plistlib lets an expat error escape where a macOS UTF-16
+# XML `.strings` file misdeclares or outdates its abilities; treat it as an
+# unreadable table, as an old-style text `.strings` already is.
+ExpatError = xml.parsers.expat.ExpatError
+
 # The optional features' blocks of Config/Info.plist, and the keys they write.
 OPTIONAL_BLOCKS = re.compile(
     r"^#ifdef (?:FEEDBACK_MAIL|TIP_JAR|APP_REVIEW|TESTFLIGHT_STORE_LINK|SHEET_NAME|SHEET_GITHUB|SHEET_X|FOLLOW_X|ICP_FILING)\n.*?^#endif\n",
@@ -1148,9 +1184,9 @@ def info_source_problems(app: Path, source: Path) -> list[str]:
     try:
         text = OPTIONAL_BLOCKS.sub("", source.read_text(encoding="utf-8"))
         wanted = plistlib.loads(text.encode())
-        with (app / "Info.plist").open("rb") as handle:
+        with (bundle_root(app) / "Info.plist").open("rb") as handle:
             built = plistlib.load(handle)
-    except (OSError, plistlib.InvalidFileException, ValueError):
+    except (OSError, plistlib.InvalidFileException, ValueError, ExpatError):
         return [f"Info.plist: cannot be compared with {source.name}"]
 
     def same(expected: object, actual: object) -> bool:
@@ -1211,7 +1247,7 @@ def hidden_notes(app: Path, configuration: str, beta_notes: Path | None = None) 
     track's source file, says which of them are about Send feedback. A string
     that an entry of the bundled notes without the mark uses is shown by that
     entry, whichever track has it marked, so it is never hidden."""
-    marked, shown = note_strings(app / notes_file(configuration))
+    marked, shown = note_strings(resources_dir(app) / notes_file(configuration))
     if configuration == APP_STORE and beta_notes is not None:
         marked |= note_strings(beta_notes)[0]
     return marked - shown
@@ -1227,7 +1263,7 @@ def feedback_strings(app: Path, configuration: str, beta_notes: Path | None = No
         try:
             with path.open("rb") as handle:
                 table = plistlib.load(handle)
-        except (OSError, plistlib.InvalidFileException, ValueError):
+        except (OSError, plistlib.InvalidFileException, ValueError, ExpatError):
             continue
         if not isinstance(table, dict):
             continue
@@ -1296,7 +1332,7 @@ def notes_problems(app: Path, configuration: str) -> tuple[list[str], str]:
     track = "App Store" if own == APP_STORE_NOTES_FILE else "beta"
     problems = []
     try:
-        releases = json.loads((app / own).read_text(encoding="utf-8"))
+        releases = json.loads((resources_dir(app) / own).read_text(encoding="utf-8"))
         if not isinstance(releases, list):
             raise ValueError
         why = release_problem(releases)
@@ -1307,7 +1343,7 @@ def notes_problems(app: Path, configuration: str) -> tuple[list[str], str]:
     except ValueError:
         problems.append(f"{own}: is not a list of releases; {configuration} bundles the {track} track of the "
                         "What's New notes")
-    if (app / other).exists():
+    if (resources_dir(app) / other).exists():
         problems.append(f"{other}: is the other track's What's New notes; {configuration} bundles {own} alone")
     for directory, _names, files in os.walk(app):
         for name in sorted(files):
@@ -1375,9 +1411,9 @@ def icon_problems(app: Path, configuration: str) -> tuple[list[str], str]:
     own, other = app_icons(configuration)
     problems = []
     try:
-        with (app / "Info.plist").open("rb") as handle:
+        with (bundle_root(app) / "Info.plist").open("rb") as handle:
             info = plistlib.load(handle)
-    except (OSError, plistlib.InvalidFileException, ValueError):
+    except (OSError, plistlib.InvalidFileException, ValueError, ExpatError):
         info = {}
     for key in ICON_KEYS:
         block = info.get(key) if isinstance(info, dict) else None
@@ -1453,9 +1489,9 @@ def feedback_problems(
         if present:
             fragments[str(binary.relative_to(app))] = present
     try:
-        with (app / "Info.plist").open("rb") as handle:
+        with (bundle_root(app) / "Info.plist").open("rb") as handle:
             keyed = plistlib.load(handle).get(FEEDBACK_KEY)
-    except (OSError, plistlib.InvalidFileException, ValueError):
+    except (OSError, plistlib.InvalidFileException, ValueError, ExpatError):
         keyed = None
     words = feedback_strings(app, configuration, beta_notes)
     tables = feedback_tables(app)
@@ -1482,7 +1518,7 @@ def feedback_problems(
         problems.append(
             f"the application lacks Send feedback ({', '.join(missing)}) though the build names a receiver")
     absent = [language for language in FEEDBACK_LANGUAGES
-              if not (app / f"{language}.lproj" / f"{FEEDBACK_TABLE}.strings").is_file()]
+              if not (resources_dir(app) / f"{language}.lproj" / f"{FEEDBACK_TABLE}.strings").is_file()]
     if absent:
         problems.append(
             f"the application lacks the Feedback strings table in {', '.join(absent)} though the build names a receiver")
@@ -1557,7 +1593,7 @@ def tip_strings(app: Path) -> list[str]:
         try:
             with path.open("rb") as handle:
                 table = plistlib.load(handle)
-        except (OSError, plistlib.InvalidFileException, ValueError):
+        except (OSError, plistlib.InvalidFileException, ValueError, ExpatError):
             continue
         if isinstance(table, dict) and any(
                 word in text for key, value in table.items() for text in (str(key), str(value))
@@ -1597,9 +1633,9 @@ def tip_problems(
         if present:
             fragments[str(binary.relative_to(app))] = present
     try:
-        with (app / "Info.plist").open("rb") as handle:
+        with (bundle_root(app) / "Info.plist").open("rb") as handle:
             keyed = plistlib.load(handle).get(TIP_KEY)
-    except (OSError, plistlib.InvalidFileException, ValueError):
+    except (OSError, plistlib.InvalidFileException, ValueError, ExpatError):
         keyed = None
     tables = tip_tables(app)
     words = tip_strings(app)
@@ -1627,7 +1663,7 @@ def tip_problems(
         problems.append(
             f"the application lacks Buy me tokens ({', '.join(missing)}) though the build names the product identifiers")
     absent = [language for language in FEEDBACK_LANGUAGES
-              if not (app / f"{language}.lproj" / f"{TIP_TABLE}.strings").is_file()]
+              if not (resources_dir(app) / f"{language}.lproj" / f"{TIP_TABLE}.strings").is_file()]
     if absent:
         problems.append(
             f"the application lacks the TipJar strings table in {', '.join(absent)} though the build names the "
@@ -1673,7 +1709,7 @@ def review_strings(app: Path) -> list[str]:
         try:
             with path.open("rb") as handle:
                 table = plistlib.load(handle)
-        except (OSError, plistlib.InvalidFileException, ValueError):
+        except (OSError, plistlib.InvalidFileException, ValueError, ExpatError):
             continue
         if isinstance(table, dict) and any(
                 word in text for key, value in table.items() for text in (str(key), str(value))
@@ -1711,9 +1747,9 @@ def info_names_outside_store_link_key(app: Path, values: list[str]) -> bool:
     """Whether the root Info.plist holds any of `values` in a key or value other than the App
     Store notice's key. A plist that cannot be read vouches for nothing."""
     try:
-        with (app / "Info.plist").open("rb") as handle:
+        with (bundle_root(app) / "Info.plist").open("rb") as handle:
             info = plistlib.load(handle)
-    except (OSError, plistlib.InvalidFileException, ValueError):
+    except (OSError, plistlib.InvalidFileException, ValueError, ExpatError):
         return True
     if not isinstance(info, dict):
         return True
@@ -1755,9 +1791,9 @@ def review_problems(
         if present:
             fragments[str(binary.relative_to(app))] = present
     try:
-        with (app / "Info.plist").open("rb") as handle:
+        with (bundle_root(app) / "Info.plist").open("rb") as handle:
             keyed = plistlib.load(handle).get(REVIEW_KEY)
-    except (OSError, plistlib.InvalidFileException, ValueError):
+    except (OSError, plistlib.InvalidFileException, ValueError, ExpatError):
         keyed = None
     tables = review_tables(app)
     words = review_strings(app)
@@ -1785,7 +1821,7 @@ def review_problems(
             f"the application lacks Review on the App Store ({', '.join(missing)}) though the build names "
             "an App Store identifier")
     absent = [language for language in FEEDBACK_LANGUAGES
-              if not (app / f"{language}.lproj" / f"{REVIEW_TABLE}.strings").is_file()]
+              if not (resources_dir(app) / f"{language}.lproj" / f"{REVIEW_TABLE}.strings").is_file()]
     if absent:
         problems.append(
             f"the application lacks the Review strings table in {', '.join(absent)} though the build names "
@@ -1806,7 +1842,7 @@ def store_link_strings(app: Path) -> list[str]:
         try:
             with path.open("rb") as handle:
                 table = plistlib.load(handle)
-        except (OSError, plistlib.InvalidFileException, ValueError):
+        except (OSError, plistlib.InvalidFileException, ValueError, ExpatError):
             continue
         if isinstance(table, dict) and any(
                 word in text for key, value in table.items() for text in (str(key), str(value))
@@ -1834,9 +1870,9 @@ def store_link_problems(app: Path, configuration: str, identifier: str) -> tuple
         if present:
             fragments[str(binary.relative_to(app))] = present
     try:
-        with (app / "Info.plist").open("rb") as handle:
+        with (bundle_root(app) / "Info.plist").open("rb") as handle:
             keyed = plistlib.load(handle).get(STORE_LINK_KEY)
-    except (OSError, plistlib.InvalidFileException, ValueError):
+    except (OSError, plistlib.InvalidFileException, ValueError, ExpatError):
         keyed = None
     tables = store_link_tables(app)
     words = store_link_strings(app)
@@ -1865,7 +1901,7 @@ def store_link_problems(app: Path, configuration: str, identifier: str) -> tuple
             f"the application lacks the App Store notice ({', '.join(missing)}) though the build names "
             "an App Store identifier for it")
     absent = [language for language in FEEDBACK_LANGUAGES
-              if not (app / f"{language}.lproj" / f"{STORE_LINK_TABLE}.strings").is_file()]
+              if not (resources_dir(app) / f"{language}.lproj" / f"{STORE_LINK_TABLE}.strings").is_file()]
     if absent:
         problems.append(
             f"the application lacks the StoreLink strings table in {', '.join(absent)} though the build names "
@@ -1933,9 +1969,9 @@ def icp_problems(
         if present:
             fragments[str(binary.relative_to(app))] = present
     try:
-        with (app / "Info.plist").open("rb") as stream:
+        with (bundle_root(app) / "Info.plist").open("rb") as stream:
             keyed = plistlib.load(stream).get(ICP_KEY)
-    except (OSError, plistlib.InvalidFileException, ValueError):
+    except (OSError, plistlib.InvalidFileException, ValueError, ExpatError):
         keyed = None
     holders = plist_holders(app, ICP_KEY)
     compiled = bool(fragments) or bool(holders)
@@ -2007,9 +2043,9 @@ def developer_problems(
         elif named.get("x", "").lower() == FOLLOW_X_ARRANGED:
             problems.append("Buy me tokens: the X handle in the local configuration is the placeholder handle")
     try:
-        with (app / "Info.plist").open("rb") as handle:
+        with (bundle_root(app) / "Info.plist").open("rb") as handle:
             info = plistlib.load(handle)
-    except (OSError, plistlib.InvalidFileException, ValueError):
+    except (OSError, plistlib.InvalidFileException, ValueError, ExpatError):
         info = {}
     for piece, key in DEVELOPER_KEYS.items():
         wanted = named.get(piece) if usable else None
@@ -2097,7 +2133,7 @@ def follow_x_words(app: Path) -> list[str]:
         try:
             with path.open("rb") as handle:
                 table = plistlib.load(handle)
-        except (OSError, plistlib.InvalidFileException, ValueError):
+        except (OSError, plistlib.InvalidFileException, ValueError, ExpatError):
             continue
         if isinstance(table, dict) and any(
                 word in text for key, value in table.items() for text in (str(key), str(value))
@@ -2143,9 +2179,9 @@ def follow_x_problems(
         if FOLLOW_X_PROFILE in data:
             profile.add(str(binary.relative_to(app)))
     try:
-        with (app / "Info.plist").open("rb") as stream:
+        with (bundle_root(app) / "Info.plist").open("rb") as stream:
             keyed = plistlib.load(stream).get(FOLLOW_X_KEY)
-    except (OSError, plistlib.InvalidFileException, ValueError):
+    except (OSError, plistlib.InvalidFileException, ValueError, ExpatError):
         keyed = None
     words = follow_x_words(app)
     tables = follow_x_tables(app)
@@ -2188,7 +2224,7 @@ def follow_x_problems(
         problems.append(
             f"the application lacks Follow developer on X ({', '.join(missing)}) though the build names a handle")
     absent = [language for language in FEEDBACK_LANGUAGES
-              if not (app / f"{language}.lproj" / f"{FOLLOW_X_TABLE}.strings").is_file()]
+              if not (resources_dir(app) / f"{language}.lproj" / f"{FOLLOW_X_TABLE}.strings").is_file()]
     if absent:
         problems.append(
             f"the application lacks the FollowX strings table in {', '.join(absent)} though the build names a handle")
@@ -2460,9 +2496,9 @@ def check(options: argparse.Namespace) -> int:
         return 1 if found else 0
     problems: list[str] = []
     try:
-        with (app / "Info.plist").open("rb") as handle:
+        with (bundle_root(app) / "Info.plist").open("rb") as handle:
             info = plistlib.load(handle)
-    except (OSError, plistlib.InvalidFileException, ValueError):
+    except (OSError, plistlib.InvalidFileException, ValueError, ExpatError):
         emit(f"{app}: has no readable Info.plist", error=True)
         return 1
     problems.extend(f"{app.name}: {problem}" for problem in info_problems(info))

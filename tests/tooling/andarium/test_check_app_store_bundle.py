@@ -652,6 +652,19 @@ def write_feedback_tables(app: Path, languages: tuple[str, ...] = ("ja", "zh-Han
             plistlib.dumps({"Send feedback": "Feedback fixture"}, fmt=plistlib.FMT_BINARY))
 
 
+def as_macos_bundle(app: Path) -> Path:
+    """Move a fixture into the macOS layout: the Info.plist under `Contents/`, the
+    executable in `Contents/MacOS/`, and the resources in `Contents/Resources/`."""
+    contents = app / "Contents"
+    (contents / "MacOS").mkdir(parents=True)
+    (contents / "Resources").mkdir()
+    shutil.move(app / "Fixture", contents / "MacOS")
+    shutil.move(app / "Info.plist", contents)
+    for item in sorted(path for path in app.iterdir() if path.name != "Contents"):
+        shutil.move(item, contents / "Resources")
+    return app
+
+
 # The notes file of each track: the App Store configuration bundles the first, every other
 # configuration the second.
 APP_STORE_NOTES = "WhatsNewAppStore.json"
@@ -2870,6 +2883,14 @@ def main() -> int:
         debug = make_app(root, "feedback-debug-library", clean, app_info())
         shutil.copyfile(feature, debug / "Fixture.debug.dylib")
         check(debug, passes=False, expect="Fixture.debug.dylib: carries Send feedback")
+        # A macOS product keeps its pieces under Contents/; the check reads the
+        # Info.plist and the executable there.
+        check(as_macos_bundle(make_app(root, "feedback-macos-carries", feature, app_info())),
+              passes=False, expect="Contents/MacOS/Fixture: carries Send feedback",
+              args=["--feedback", "--configuration", "AppStore"])
+        check(as_macos_bundle(make_app(root, "feedback-macos-clean", clean, app_info())),
+              passes=True, expect="Send feedback is not compiled in",
+              args=["--feedback", "--configuration", "AppStore"])
         # The other configurations: absent, or the arranged example address,
         # which Debug alone takes.
         other = ["--feedback", "--configuration"]
