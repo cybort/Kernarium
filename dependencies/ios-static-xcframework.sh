@@ -150,33 +150,18 @@ build_slice()
 	ar=$($XCRUN --sdk "$sdk_name" --find ar)
 	ranlib=$($XCRUN --sdk "$sdk_name" --find ranlib)
 
+	# A flat framework (no Versions layout) for every slice: -create-xcframework
+	# keeps the top-level binary symlink of a versioned macOS bundle, and the
+	# prefix verifier requires a regular binary file in each slice.
 	build_library
-	if [ "$platform" = macos ]; then
-		mkdir -p -- "$framework/Versions/A/Headers" \
-			"$framework/Versions/A/Modules" \
-			"$framework/Versions/A/Resources"
-		cp "$library" "$framework/Versions/A/$FRAMEWORK"
-		install_headers "$framework/Versions/A/Headers"
-		cp "$ROOT_DIR/dependencies/$SOURCE_NAME/module.modulemap" \
-			"$framework/Versions/A/Modules/module.modulemap"
-		"$CMAKE" -DFRAMEWORK_NAME="$FRAMEWORK" \
-			-DOUTPUT="$framework/Versions/A/Resources/Info.plist" \
-			-P "$ROOT_DIR/dependencies/cmake/ConfigureStaticFrameworkPlist.cmake"
-		ln -sfn A "$framework/Versions/Current"
-		ln -sfn "Versions/Current/$FRAMEWORK" "$framework/$FRAMEWORK"
-		ln -sfn Versions/Current/Headers "$framework/Headers"
-		ln -sfn Versions/Current/Modules "$framework/Modules"
-		ln -sfn Versions/Current/Resources "$framework/Resources"
-	else
-		mkdir -p -- "$framework/Headers" "$framework/Modules"
-		cp "$library" "$framework/$FRAMEWORK"
-		install_headers "$framework/Headers"
-		cp "$ROOT_DIR/dependencies/$SOURCE_NAME/module.modulemap" \
-			"$framework/Modules/module.modulemap"
-		"$CMAKE" -DFRAMEWORK_NAME="$FRAMEWORK" \
-			-DOUTPUT="$framework/Info.plist" \
-			-P "$ROOT_DIR/dependencies/cmake/ConfigureStaticFrameworkPlist.cmake"
-	fi
+	mkdir -p -- "$framework/Headers" "$framework/Modules"
+	cp "$library" "$framework/$FRAMEWORK"
+	install_headers "$framework/Headers"
+	cp "$ROOT_DIR/dependencies/$SOURCE_NAME/module.modulemap" \
+		"$framework/Modules/module.modulemap"
+	"$CMAKE" -DFRAMEWORK_NAME="$FRAMEWORK" \
+		-DOUTPUT="$framework/Info.plist" \
+		-P "$ROOT_DIR/dependencies/cmake/ConfigureStaticFrameworkPlist.cmake"
 }
 
 build_slice ios iphoneos "arm64-apple-ios$DEPLOYMENT_TARGET"
