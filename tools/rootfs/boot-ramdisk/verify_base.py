@@ -256,27 +256,38 @@ def check_archive(entries: list[Entry], architecture: str) -> None:
             check_elf(entry.name, entry.contents, machine)
 
 
-def verify(descriptor_path: Path, archive: Path) -> dict[str, object]:
+def verify(
+    descriptor_path: Path, archive: Path, *, allow_local_build: bool = False
+) -> dict[str, object]:
     descriptor = read_descriptor(descriptor_path)
     try:
         data = archive.read_bytes()
     except OSError as error:
         raise VerificationError(f"cannot read {archive}: {error}") from error
-    if len(data) != int(descriptor["SIZE"]):
-        raise VerificationError(
-            f"{archive} is {len(data)} bytes, expected {descriptor['SIZE']}"
-        )
-    if hashlib.sha256(data).hexdigest() != descriptor["SHA256"]:
-        raise VerificationError(f"{archive} does not match the descriptor SHA-256")
+    actual_sha256 = hashlib.sha256(data).hexdigest()
+    descriptor_match = (
+        len(data) == int(descriptor["SIZE"])
+        and actual_sha256 == descriptor["SHA256"]
+    )
+    if not allow_local_build:
+        if len(data) != int(descriptor["SIZE"]):
+            raise VerificationError(
+                f"{archive} is {len(data)} bytes, expected {descriptor['SIZE']}"
+            )
+        if actual_sha256 != descriptor["SHA256"]:
+            raise VerificationError(
+                f"{archive} does not match the descriptor SHA-256"
+            )
     unpacked = gunzip_single_member(data)
     entries = parse_newc(unpacked)
     check_archive(entries, descriptor["ARCHITECTURE"])
     return {
         "archive": str(archive),
         "architecture": descriptor["ARCHITECTURE"],
+        "descriptor_match": descriptor_match,
         "entries": len(entries),
         "release": descriptor["RELEASE"],
-        "sha256": descriptor["SHA256"],
+        "sha256": actual_sha256,
         "size": len(data),
         "unpacked_size": len(unpacked),
     }
@@ -295,6 +306,15 @@ def main() -> int:
         type=Path,
         help="the archive (default: .build/rootfs/<release>/<file>)",
     )
+    parser.add_argument(
+        "--allow-local-build",
+        action="store_true",
+        help=(
+            "accept a locally built archive whose size and SHA-256 differ "
+            "from the descriptor, while still enforcing all gzip/cpio, /init, "
+            "device node, symlink, and static 16 KiB-aligned ELF checks"
+        ),
+    )
     arguments = parser.parse_args()
     if (arguments.descriptor is None) == (arguments.architecture is None):
         parser.error("pass exactly one of --descriptor and --architecture")
@@ -304,7 +324,11 @@ def main() -> int:
         if archive is None:
             values = read_descriptor(descriptor)
             archive = ROOT / ".build" / "rootfs" / values["RELEASE"] / values["FILE"]
-        result = verify(descriptor.resolve(), archive.resolve())
+        result = verify(
+            descriptor.resolve(),
+            archive.resolve(),
+            allow_local_build=arguments.allow_local_build,
+        )
     except VerificationError as error:
         print(f"boot base verification failed: {error}", file=sys.stderr)
         return 1

@@ -219,6 +219,41 @@ def main() -> int:
             require("SHA-256" in str(error), f"digest: wrong reason: {error}")
         else:
             raise RuntimeError("an archive that differs from its descriptor passed")
+
+        local_dir = Path(name) / "local-build"
+        local_dir.mkdir()
+        local_descriptor, local_archive = write_fixture(
+            local_dir, gzip.compress(newc(base_entries(machine))), "aarch64"
+        )
+        rebuilt_entries = [
+            *base_entries(machine),
+            ("etc", 0o040755, b"", (0, 0)),
+        ]
+        local_archive.write_bytes(gzip.compress(newc(rebuilt_entries)))
+        result = verify_base.verify(
+            local_descriptor, local_archive, allow_local_build=True
+        )
+        require(
+            result["descriptor_match"] is False,
+            "local build should report descriptor_match=False",
+        )
+
+        local_archive.write_bytes(
+            gzip.compress(
+                newc(replaced("bin/busybox", elf(machine, alignment=0x1000)))
+            )
+        )
+        try:
+            verify_base.verify(
+                local_descriptor, local_archive, allow_local_build=True
+            )
+        except verify_base.VerificationError as error:
+            require(
+                "aligned to 0x1000" in str(error),
+                f"local build alignment: wrong reason: {error}",
+            )
+        else:
+            raise RuntimeError("local build with 4 KiB alignment passed")
     return 0
 
 

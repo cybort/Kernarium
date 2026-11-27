@@ -38,8 +38,33 @@ function(uml_select_boot_base ARCHITECTURE OUT_ARCHIVE)
     file(SHA256 "${UML_BOOT_BASE_ARCHIVE}" _digest)
     if(NOT _size EQUAL _uml_boot_base_SIZE OR
        NOT _digest STREQUAL _uml_boot_base_SHA256)
-        message(FATAL_ERROR
-            "${UML_BOOT_BASE_ARCHIVE} does not match ${_descriptor}")
+        option(UML_BOOT_BASE_ALLOW_LOCAL_BUILD
+            "Allow locally built boot base archives that pass structural and ELF verification"
+            ON)
+        if(NOT UML_BOOT_BASE_ALLOW_LOCAL_BUILD)
+            message(FATAL_ERROR
+                "${UML_BOOT_BASE_ARCHIVE} does not match ${_descriptor}")
+        endif()
+        set(_verifier "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/verify_base.py")
+        uml_watch_artifact_inputs("${_verifier}")
+        find_package(Python3 REQUIRED COMPONENTS Interpreter)
+        execute_process(
+            COMMAND "${Python3_EXECUTABLE}" -B "${_verifier}"
+                --descriptor "${_descriptor}"
+                --archive "${UML_BOOT_BASE_ARCHIVE}"
+                --allow-local-build
+            RESULT_VARIABLE _verify_result
+            OUTPUT_VARIABLE _verify_output
+            ERROR_VARIABLE _verify_error)
+        if(NOT _verify_result EQUAL 0)
+            message(FATAL_ERROR
+                "${UML_BOOT_BASE_ARCHIVE} does not match ${_descriptor} and "
+                "failed local boot-base verification:\n"
+                "${_verify_output}${_verify_error}")
+        endif()
+        message(STATUS
+            "Accepted locally built ${ARCHITECTURE} boot base archive: "
+            "${UML_BOOT_BASE_ARCHIVE} (size=${_size}, sha256=${_digest})")
     endif()
     set(${OUT_ARCHIVE} "${UML_BOOT_BASE_ARCHIVE}" PARENT_SCOPE)
 endfunction()
