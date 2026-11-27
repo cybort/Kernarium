@@ -50,7 +50,7 @@ struct AddToHomeScreenPage: View {
         content(state)
             .navigationTitle(AndroidAppsWords.featureName)
             .inlineNavigationTitleDisplayMode()
-            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .automatic), prompt: Text(AndroidAppsWords.searchPrompt))
+            .searchableFromToolBar($query, prompt: Text(AndroidAppsWords.searchPrompt))
             .navigationDestination(item: $guided) { app in AddToHomeScreenGuide(app: app) }
             .task { await model.refreshAndroidApps() }
             .task {
@@ -95,7 +95,7 @@ struct AddToHomeScreenPage: View {
                 }
                 if query.isEmpty { searchSection(state) }
             }
-            .listSectionSpacing(.compact)
+            .iosOnlyCompactListSectionSpacing()
         }
     }
 
@@ -296,6 +296,7 @@ struct ShortcutsLinkBar: View {
     let caption: String
 
     var body: some View {
+        #if os(iOS)
         VStack(spacing: 6) {
             ShortcutsLink()
                 .accessibilityIdentifier("shortcuts-link")
@@ -318,6 +319,10 @@ struct ShortcutsLinkBar: View {
             )
             .ignoresSafeArea(edges: .bottom)
         }
+        #else
+        // ShortcutsLink is iOS- and visionOS-only; macOS shows no bar.
+        EmptyView()
+        #endif
     }
 }
 

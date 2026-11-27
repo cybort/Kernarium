@@ -68,7 +68,7 @@ struct SessionSettingsSheet: View {
                     addToHomeOpen = true
                 }
             }
-            .listSectionSpacing(.compact)
+            .iosOnlyCompactListSectionSpacing()
             .endingAboveFilesBar(filesBarHeight)
             .navigationTitle("Settings")
             .inlineNavigationTitleDisplayMode()

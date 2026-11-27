@@ -182,6 +182,7 @@ nonisolated final class CompassReadout: @unchecked Sendable {
 }
 #endif
 
+#if os(iOS)
 /// Core Motion's device motion in the magnetic-north frame, for the magnetic
 /// field's source (`MagneticFieldSource`): the calibrated field with its
 /// accuracy, and the errors told apart. It runs on a queue of its own,
@@ -353,6 +354,25 @@ private final class CoreMotionDevice: MotionDevice, @unchecked Sendable {
 
     func stopMagnetometer() { field.stop() }
 }
+#endif
+
+#if os(macOS)
+/// A Mac's Core Motion has no `CMMotionManager`, and the machine has no
+/// accelerometer, gyroscope or magnetometer to share; the guest is offered
+/// nothing, as on the Simulator.
+private final class SilentMotionDevice: MotionDevice, @unchecked Sendable {
+    var hasAccelerometer: Bool { false }
+    var hasGyroscope: Bool { false }
+
+    func start(
+        _ sensor: MotionSample.Sensor, interval: TimeInterval,
+        handler: @escaping @Sendable (Double, Double, Double) -> Void,
+        failure: @escaping @Sendable () -> Void
+    ) {}
+
+    func stop(_ sensor: MotionSample.Sensor) {}
+}
+#endif
 
 /// The device's motion for the running guest. Core Motion runs only for a
 /// booted, foreground guest on a device that has the sensors, and then only
@@ -369,9 +389,13 @@ final class MotionSensors {
 
     /// The guest's motion service is reached over the runtime's vsock, and the
     /// sensors are the device's own; a test gives others.
-    init(opener: any GuestStreamOpener = MotionConnector(), device: any MotionDevice = CoreMotionDevice()) {
+    init(opener: any GuestStreamOpener = MotionConnector(), device: any MotionDevice? = nil) {
         self.opener = opener
-        self.device = device
+        #if os(iOS)
+        self.device = device ?? CoreMotionDevice()
+        #else
+        self.device = device ?? SilentMotionDevice()
+        #endif
     }
 
     /// The device has sensors to share. A Mac and the Simulator have none, and

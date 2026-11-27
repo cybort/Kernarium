@@ -52,7 +52,7 @@ struct OldAppsPage: View {
                 appsSection(state)
             }
         }
-        .listSectionSpacing(.compact)
+        .iosOnlyCompactListSectionSpacing()
         .navigationTitle(OldAppsWords.title)
         .inlineNavigationTitleDisplayMode()
         // The page lists afresh each time it opens, and an alert left over is gone.

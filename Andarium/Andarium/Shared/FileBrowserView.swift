@@ -105,7 +105,7 @@ struct FolderPage: View {
                 if wide { columnHeader }
             }
         }
-        .listSectionSpacing(.compact)
+        .iosOnlyCompactListSectionSpacing()
         .contentMargins(.top, wide ? 0 : 6, for: .scrollContent)
         .endingAboveFilesBar(barHeight)
     }
@@ -182,7 +182,7 @@ struct FolderPage: View {
                 if wide { columnHeader.unredacted() }
             }
         }
-        .listSectionSpacing(.compact)
+        .iosOnlyCompactListSectionSpacing()
         .contentMargins(.top, wide ? 0 : 6, for: .scrollContent)
         .endingAboveFilesBar(barHeight)
         .redacted(reason: .placeholder)
@@ -190,7 +190,7 @@ struct FolderPage: View {
     }
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
-        ToolbarItem(placement: .topBarTrailing) {
+        ToolbarItem(placement: .barTrailing) {
             @Bindable var browser = browser
             Menu {
                 if browser.allSelected(in: path) {
@@ -218,7 +218,7 @@ struct FolderPage: View {
         // action, the same disabled states, and it gives way to Export, which
         // stays in the bar, while something is selected.
         if model.foldPose.importIsInToolbar, model.filesAvailable, browser.selection.isEmpty {
-            ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItem(placement: .barTrailing) {
                 Button {
                     browser.picking = true
                 } label: {
@@ -228,7 +228,7 @@ struct FolderPage: View {
                 .disabled(browser.busy || !browser.canImport(into: browser.current))
             }
         }
-        ToolbarSpacer(.fixed, placement: .topBarTrailing)
+        ToolbarSpacer(.fixed, placement: .barTrailing)
         ToolbarItem(placement: .confirmationAction) {
             Button("Done", systemImage: "checkmark", action: close)
         }

@@ -28,7 +28,7 @@ struct SnapshotsSheet: View {
                 .navigationSubtitle(subtitle)
                 .inlineNavigationTitleDisplayMode()
                 .toolbar {
-                    ToolbarItem(placement: .topBarLeading) {
+                    ToolbarItem(placement: .barLeading) {
                         if store.isWorking {
                             ProgressView().accessibilityLabel("Working")
                         }

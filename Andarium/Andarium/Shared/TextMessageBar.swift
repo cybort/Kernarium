@@ -2,6 +2,9 @@
 
 import AndariumCore
 import SwiftUI
+#if os(macOS)
+import AppKit
+#endif
 
 /// The text message bar, up over the running session while the model says so
 /// (`TextMessageState.isOpen`). Android stays in sight above it, so the app
@@ -37,7 +40,15 @@ private extension Color {
     /// The check beside a good line: the system green in dark, which is 10:1 on the dark
     /// backing, and a deeper green in light, where the system green is 2.2:1 on white.
     static var barGood: Color {
+        #if os(iOS)
         Color(UIColor { $0.userInterfaceStyle == .dark ? .systemGreen : UIColor(red: 0, green: 0.5, blue: 0.2, alpha: 1) })
+        #else
+        Color(NSColor(name: nil) { appearance in
+            appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+                ? .systemGreen
+                : NSColor(red: 0, green: 0.5, blue: 0.2, alpha: 1)
+        })
+        #endif
     }
 }
 

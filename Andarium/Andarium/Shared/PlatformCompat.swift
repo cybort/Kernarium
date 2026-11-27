@@ -227,4 +227,44 @@ extension View {
         self
         #endif
     }
+
+    @ViewBuilder
+    func iosOnlyCompactListSectionSpacing() -> some View {
+        #if os(iOS)
+        self.listSectionSpacing(.compact)
+        #else
+        self
+        #endif
+    }
+
+    @ViewBuilder
+    func searchableFromToolBar(_ text: Binding<String>, prompt: Text) -> some View {
+        #if os(iOS)
+        self.searchable(text: text, placement: .navigationBarDrawer(displayMode: .automatic), prompt: prompt)
+        #else
+        self.searchable(text: text, prompt: prompt)
+        #endif
+    }
+}
+
+extension ToolbarItemPlacement {
+    /// The navigation bar's trailing end on iOS, and the window toolbar's
+    /// action side on macOS.
+    static var barTrailing: ToolbarItemPlacement {
+        #if os(iOS)
+        .topBarTrailing
+        #else
+        .primaryAction
+        #endif
+    }
+
+    /// The navigation bar's leading end on iOS, and the window toolbar's
+    /// navigation side on macOS.
+    static var barLeading: ToolbarItemPlacement {
+        #if os(iOS)
+        .topBarLeading
+        #else
+        .navigation
+        #endif
+    }
 }

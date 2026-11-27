@@ -50,7 +50,7 @@ struct HomeView: View {
             .background(Color(.systemGroupedBackground))
             .navigationTitle("Andarium")
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .barTrailing) {
                     #if FEEDBACK_MAIL || TIP_JAR || APP_REVIEW
                     HomeToolbarMenu()
                     #else
@@ -744,7 +744,11 @@ struct ZoomFrom: ViewModifier {
 
     func body(content: Content) -> some View {
         if enabled {
+            #if os(iOS)
             content.navigationTransition(.zoom(sourceID: id, in: namespace))
+            #else
+            content
+            #endif
         } else {
             content
         }
