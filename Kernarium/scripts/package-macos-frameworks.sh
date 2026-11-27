@@ -132,6 +132,14 @@ for framework in $GPU_FRAMEWORKS; do
 		"$MACOS_GPU_PREFIX/dSYMs/$framework.framework.dSYM"
 done
 
+for optional_xcframework in \
+	"$ROOT_DIR/.build/dependencies/ios-zstd/LibZstd.xcframework" \
+	"$ROOT_DIR/.build/dependencies/ios-storage/GPTFDisk.xcframework"; do
+	if [ -d "$optional_xcframework" ]; then
+		cp -R "$optional_xcframework" "$STAGE/"
+	fi
+done
+
 publish=0
 "$PYTHON" "$ROOT_DIR/dependencies/publish-prefix.py" "$STAGE" "$OUTPUT" || publish=$?
 case $publish in

@@ -39,6 +39,7 @@ SCHEMA_VERSION = 3
 GUEST_PAGE_SIZE = 4096
 RELEASE_ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
 ABI_FINGERPRINT_RE = re.compile(r"^0x[0-9a-f]{16}$")
+REPLAY_COMMIT_SUFFIX_RE = re.compile(r"-g[0-9a-f]{7,40}$")
 TOP_LEVEL_KEYS = {
     "schema_version",
     "release_id",
@@ -439,6 +440,25 @@ def verify_abi_identity(manifest: dict, abi_metadata_path: Path) -> None:
             fail(f"artifact ABI identity differs from tracked {key}")
 
 
+def _releases_match(descriptor_release: str, manifest_release: str) -> bool:
+    """Return True when two kernel release strings match up to replay commit.
+
+    Replaying the same patch series on another machine reproduces FINAL_TREE
+    identically, while scripts/setlocalversion appends the local replay commit
+    short hash (-g<hex>), which is non-deterministic across machines.
+    """
+    if descriptor_release == manifest_release:
+        return True
+    if (
+        REPLAY_COMMIT_SUFFIX_RE.search(descriptor_release) is not None
+        and REPLAY_COMMIT_SUFFIX_RE.search(manifest_release) is not None
+    ):
+        return REPLAY_COMMIT_SUFFIX_RE.sub("", descriptor_release) == (
+            REPLAY_COMMIT_SUFFIX_RE.sub("", manifest_release)
+        )
+    return False
+
+
 def verify_descriptor(manifest: dict, descriptor_path: Path) -> None:
     """Check that an accepted-*.env descriptor still repeats its bundle.
 
@@ -468,6 +488,9 @@ def verify_descriptor(manifest: dict, descriptor_path: Path) -> None:
             f"extra={sorted(set(descriptor) - set(expected))})"
         )
     for key, value in expected.items():
+        if key == "UML_KERNEL_ARTIFACT_RELEASE":
+            if _releases_match(descriptor[key], value):
+                continue
         if descriptor[key] != value:
             fail(
                 f"accepted descriptor {descriptor_path} has {key}="

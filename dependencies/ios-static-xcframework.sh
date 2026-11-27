@@ -151,23 +151,43 @@ build_slice()
 	ranlib=$($XCRUN --sdk "$sdk_name" --find ranlib)
 
 	build_library
-	mkdir -p -- "$framework/Headers" "$framework/Modules"
-	cp "$library" "$framework/$FRAMEWORK"
-	install_headers "$framework/Headers"
-	cp "$ROOT_DIR/dependencies/$SOURCE_NAME/module.modulemap" \
-		"$framework/Modules/module.modulemap"
-	"$CMAKE" -DFRAMEWORK_NAME="$FRAMEWORK" \
-		-DOUTPUT="$framework/Info.plist" \
-		-P "$ROOT_DIR/dependencies/cmake/ConfigureStaticFrameworkPlist.cmake"
+	if [ "$platform" = macos ]; then
+		mkdir -p -- "$framework/Versions/A/Headers" \
+			"$framework/Versions/A/Modules" \
+			"$framework/Versions/A/Resources"
+		cp "$library" "$framework/Versions/A/$FRAMEWORK"
+		install_headers "$framework/Versions/A/Headers"
+		cp "$ROOT_DIR/dependencies/$SOURCE_NAME/module.modulemap" \
+			"$framework/Versions/A/Modules/module.modulemap"
+		"$CMAKE" -DFRAMEWORK_NAME="$FRAMEWORK" \
+			-DOUTPUT="$framework/Versions/A/Resources/Info.plist" \
+			-P "$ROOT_DIR/dependencies/cmake/ConfigureStaticFrameworkPlist.cmake"
+		ln -sfn A "$framework/Versions/Current"
+		ln -sfn "Versions/Current/$FRAMEWORK" "$framework/$FRAMEWORK"
+		ln -sfn Versions/Current/Headers "$framework/Headers"
+		ln -sfn Versions/Current/Modules "$framework/Modules"
+		ln -sfn Versions/Current/Resources "$framework/Resources"
+	else
+		mkdir -p -- "$framework/Headers" "$framework/Modules"
+		cp "$library" "$framework/$FRAMEWORK"
+		install_headers "$framework/Headers"
+		cp "$ROOT_DIR/dependencies/$SOURCE_NAME/module.modulemap" \
+			"$framework/Modules/module.modulemap"
+		"$CMAKE" -DFRAMEWORK_NAME="$FRAMEWORK" \
+			-DOUTPUT="$framework/Info.plist" \
+			-P "$ROOT_DIR/dependencies/cmake/ConfigureStaticFrameworkPlist.cmake"
+	fi
 }
 
 build_slice ios iphoneos "arm64-apple-ios$DEPLOYMENT_TARGET"
 build_slice ios-simulator iphonesimulator \
 	"arm64-apple-ios$DEPLOYMENT_TARGET-simulator"
+build_slice macos macosx "arm64-apple-macos$DEPLOYMENT_TARGET"
 
 "$XCODEBUILD" -create-xcframework \
 	-framework "$TEMP_ROOT/framework-ios/$FRAMEWORK.framework" \
 	-framework "$TEMP_ROOT/framework-ios-simulator/$FRAMEWORK.framework" \
+	-framework "$TEMP_ROOT/framework-macos/$FRAMEWORK.framework" \
 	-output "$STAGE/$FRAMEWORK.xcframework"
 
 PROVENANCE="$STAGE/share/uml-dependencies"
