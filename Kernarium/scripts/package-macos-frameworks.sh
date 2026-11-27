@@ -96,11 +96,14 @@ mkdir -p -- "$OUTPUT_PARENT"
 OUTPUT_PARENT=$(CDPATH= cd -- "$OUTPUT_PARENT" && pwd -P)
 OUTPUT="$OUTPUT_PARENT/$(basename -- "$OUTPUT")"
 STAGE=$(mktemp -d "$OUTPUT_PARENT/.kernarium-macos-xcframeworks.XXXXXX")
+DEEP_STAGE=$(mktemp -d "$OUTPUT_PARENT/.kernarium-macos-deep-frameworks.XXXXXX")
 cleanup()
 {
-	if [ -n "${STAGE:-}" ] && [ -d "$STAGE" ]; then
-		"$CMAKE" -E remove_directory "$STAGE"
-	fi
+	for stage_dir in "$DEEP_STAGE" "$STAGE"; do
+		if [ -n "${stage_dir:-}" ] && [ -d "$stage_dir" ]; then
+			"$CMAKE" -E remove_directory "$stage_dir"
+		fi
+	done
 }
 trap cleanup EXIT HUP INT TERM
 
@@ -118,6 +121,30 @@ create_macos_xcframework()
 		fail "$name XCFramework was not created"
 }
 
+# macOS app validation rejects a shallow embedded framework, while the GPU
+# prefix keeps every framework flat for the prefix verifier.  Rebuild one
+# with the versioned (deep) layout Xcode embeds.
+deep_macos_framework()
+{
+	name=$1
+	source_framework=$2
+	dest="$DEEP_STAGE/$name/$name.framework"
+	rm -rf -- "$DEEP_STAGE/$name"
+	mkdir -p "$dest/Versions/A/Resources"
+	for entry in "$source_framework"/*; do
+		entry_name=$(basename -- "$entry")
+		if [ "$entry_name" = Info.plist ]; then
+			cp "$entry" "$dest/Versions/A/Resources/Info.plist"
+		else
+			cp -R "$entry" "$dest/Versions/A/$entry_name"
+		fi
+	done
+	ln -s A "$dest/Versions/Current"
+	ln -s "Versions/Current/$name" "$dest/$name"
+	ln -s Versions/Current/Resources "$dest/Resources"
+	printf '%s\n' "$dest"
+}
+
 if [ "$RUNTIMES" = all ]; then
 	create_macos_xcframework "$RUNTIME_4K" "$MACOS_RUNTIME_4K" "$MACOS_RUNTIME_4K.dSYM"
 	if [ "$INCLUDE_X86_64" -eq 1 ]; then
@@ -128,7 +155,8 @@ create_macos_xcframework "$RUNTIME_ANDROID_4K" "$MACOS_RUNTIME_ANDROID" "$MACOS_
 
 for framework in $GPU_FRAMEWORKS; do
 	create_macos_xcframework "$framework" \
-		"$MACOS_GPU/$framework.framework" \
+		"$(deep_macos_framework "$framework" \
+			"$MACOS_GPU/$framework.framework")" \
 		"$MACOS_GPU_PREFIX/dSYMs/$framework.framework.dSYM"
 done
 
