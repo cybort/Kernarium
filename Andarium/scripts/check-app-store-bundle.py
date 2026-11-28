@@ -614,18 +614,25 @@ USAGE_DESCRIPTIONS = (
 )
 
 
-def info_problems(info: dict) -> list[str]:
+def info_problems(info: dict, macos: bool = False) -> list[str]:
     found = []
     if info.get("ITSAppUsesNonExemptEncryption") is not False:
         found.append("Info.plist: ITSAppUsesNonExemptEncryption must be false")
-    capabilities = info.get("UIRequiredDeviceCapabilities")
-    for capability in ("arm64", "metal"):
-        if not isinstance(capabilities, list) or capability not in capabilities:
-            found.append(f"Info.plist: UIRequiredDeviceCapabilities lacks {capability}")
-    if info.get("UIDeviceFamily") != [1, 2]:
-        found.append("Info.plist: UIDeviceFamily must be [1, 2], iPhone and iPad")
-    if "UIBackgroundModes" in info:
-        found.append("Info.plist: the application has no background mode")
+    if macos:
+        # A macOS build names no iOS capability, device family, or background mode;
+        # its deployment target is LSMinimumSystemVersion, which the platform reader
+        # of the Mach-O files is checked against elsewhere.
+        if not isinstance(info.get("LSMinimumSystemVersion"), str) or not info["LSMinimumSystemVersion"].strip():
+            found.append("Info.plist: LSMinimumSystemVersion must be a non-empty string")
+    else:
+        capabilities = info.get("UIRequiredDeviceCapabilities")
+        for capability in ("arm64", "metal"):
+            if not isinstance(capabilities, list) or capability not in capabilities:
+                found.append(f"Info.plist: UIRequiredDeviceCapabilities lacks {capability}")
+        if info.get("UIDeviceFamily") != [1, 2]:
+            found.append("Info.plist: UIDeviceFamily must be [1, 2], iPhone and iPad")
+        if "UIBackgroundModes" in info:
+            found.append("Info.plist: the application has no background mode")
     # The system shows these when the person turns a capability on, and ends
     # the application at the request of a capability whose text is missing.
     for key in USAGE_DESCRIPTIONS:
@@ -640,6 +647,10 @@ def resources_dir(bundle: Path) -> Path:
     folders: the bundle itself in the iOS layout, its Contents/Resources in
     the macOS one."""
     base = bundle_root(bundle)
+    if base == bundle:
+        # The flat iOS layout keeps its resources at the root; a nested
+        # "Resources" folder of one is no resource root.
+        return base
     resources = base / "Resources"
     return resources if resources.is_dir() else base
 
@@ -1324,8 +1335,8 @@ def release_problem(releases: list) -> str | None:
 
 def notes_problems(app: Path, configuration: str) -> tuple[list[str], str]:
     """Whether the bundle carries the notes file of its configuration's track at its
-    root, and not the other track's or a copy elsewhere, and the line that says which
-    it carries. Each file is a list of releases the application accepts (it
+    resource root, and not the other track's or a copy elsewhere, and the line that
+    says which it carries. Each file is a list of releases the application accepts (it
     refuses anything else, and shows no notes)."""
     own = notes_file(configuration)
     other = BETA_NOTES_FILE if own == APP_STORE_NOTES_FILE else APP_STORE_NOTES_FILE
@@ -1347,9 +1358,9 @@ def notes_problems(app: Path, configuration: str) -> tuple[list[str], str]:
         problems.append(f"{other}: is the other track's What's New notes; {configuration} bundles {own} alone")
     for directory, _names, files in os.walk(app):
         for name in sorted(files):
-            if name in (BETA_NOTES_FILE, APP_STORE_NOTES_FILE) and Path(directory) != app:
+            if name in (BETA_NOTES_FILE, APP_STORE_NOTES_FILE) and Path(directory) != resources_dir(app):
                 problems.append(f"{(Path(directory) / name).relative_to(app)}: is a copy of a What's New notes "
-                                f"file; {configuration} bundles {own} at the bundle root alone")
+                                f"file; {configuration} bundles {own} at the bundle's resource root alone")
     return problems, f"What's New notes are the {track} track ({own})"
 
 
@@ -1403,7 +1414,8 @@ def strings_of(value: object) -> list[str]:
 
 def icon_problems(app: Path, configuration: str) -> tuple[list[str], str]:
     """Whether the bundle has its configuration's app icon and no other. The icon is
-    the primary icon of both Info.plist blocks, which name no other icon, and the one
+    the primary icon of both Info.plist blocks, or CFBundleIconName in a macOS
+    bundle, which name no other icon, and the one
     app icon of the application's compiled asset catalog, read by its typed
     renditions; no catalog of a nested bundle holds the other icon, and no icon file
     or document of the other icon's name is in the bundle. Text that only mentions
@@ -1415,31 +1427,45 @@ def icon_problems(app: Path, configuration: str) -> tuple[list[str], str]:
             info = plistlib.load(handle)
     except (OSError, plistlib.InvalidFileException, ValueError, ExpatError):
         info = {}
-    for key in ICON_KEYS:
-        block = info.get(key) if isinstance(info, dict) else None
-        primary = block.get("CFBundlePrimaryIcon") if isinstance(block, dict) else None
-        named = primary.get("CFBundleIconName") if isinstance(primary, dict) else None
+    macos = bundle_root(app) != app
+    car = "Contents/Resources/Assets.car" if macos else "Assets.car"
+    if macos:
+        # A macOS build renders no CFBundleIcons block: Xcode names its icon with
+        # CFBundleIconName and the compiled .icns with CFBundleIconFile.
+        named = info.get("CFBundleIconName") if isinstance(info, dict) else None
         if named != own:
-            problems.append(f"Info.plist: {key} names {named or 'no icon'} as the primary icon; "
+            problems.append(f"Info.plist: CFBundleIconName names {named or 'no icon'} as the app icon; "
                             f"{configuration} has {own}")
-        elif any(other.lower() in text.lower() for text in strings_of(block)):
-            problems.append(f"Info.plist: {key} names the {other} icon though {configuration} has {own}")
+        elif isinstance(info, dict) and any(
+                other.lower() in text.lower()
+                for text in strings_of([info.get("CFBundleIconName"), info.get("CFBundleIconFile")])):
+            problems.append(f"Info.plist: CFBundleIconName names the {other} icon though {configuration} has {own}")
+    else:
+        for key in ICON_KEYS:
+            block = info.get(key) if isinstance(info, dict) else None
+            primary = block.get("CFBundlePrimaryIcon") if isinstance(block, dict) else None
+            named = primary.get("CFBundleIconName") if isinstance(primary, dict) else None
+            if named != own:
+                problems.append(f"Info.plist: {key} names {named or 'no icon'} as the primary icon; "
+                                f"{configuration} has {own}")
+            elif any(other.lower() in text.lower() for text in strings_of(block)):
+                problems.append(f"Info.plist: {key} names the {other} icon though {configuration} has {own}")
     # What a catalog states is the icon's name: artwork compiled under the other icon's
     # name is not told from it.
     catalogs = bundle_tree(app).catalog_names
-    if "Assets.car" not in catalogs:
-        problems.append(f"Assets.car: lacks the {own} icon; {configuration} has it")
+    if car not in catalogs:
+        problems.append(f"{car}: lacks the {own} icon; {configuration} has it")
     for relative in sorted(catalogs):
         icons = catalog_icons(app / relative)
         if icons is None:
             # A nested catalog the platform cannot read draws no icon; the application's must be read.
-            if relative == "Assets.car":
-                problems.append(f"Assets.car: cannot be read for its app icons; {configuration} has {own}")
-        elif relative == "Assets.car":
+            if relative == car:
+                problems.append(f"{car}: cannot be read for its app icons; {configuration} has {own}")
+        elif relative == car:
             if own not in icons:
-                problems.append(f"Assets.car: lacks the {own} icon; {configuration} has it")
+                problems.append(f"{car}: lacks the {own} icon; {configuration} has it")
             for name in sorted(icons - {own}):
-                problems.append(f"Assets.car: holds the {name} icon though {configuration} has {own} alone")
+                problems.append(f"{car}: holds the {name} icon though {configuration} has {own} alone")
         elif other in icons:
             problems.append(f"{relative}: holds the {other} icon though {configuration} has {own}")
     for directory in bundle_tree(app).directories:
@@ -2501,7 +2527,7 @@ def check(options: argparse.Namespace) -> int:
     except (OSError, plistlib.InvalidFileException, ValueError, ExpatError):
         emit(f"{app}: has no readable Info.plist", error=True)
         return 1
-    problems.extend(f"{app.name}: {problem}" for problem in info_problems(info))
+    problems.extend(f"{app.name}: {problem}" for problem in info_problems(info, bundle_root(app) != app))
 
     for binary in executables(app):
         names = knobs(binary)
@@ -2520,7 +2546,8 @@ def check(options: argparse.Namespace) -> int:
         # The application's own executable is stripped when Xcode archives it.
         problems.extend(
             f"{binary.relative_to(app)}: {trace}"
-            for trace in build_host_traces(binary, debug_map=binary.parent != app))
+            for trace in build_host_traces(
+                    binary, debug_map=binary.parent not in (app, bundle_root(app) / "MacOS")))
 
     problems.extend(f"{app.name}: {text}" for text in localized_jit_text(app))
 

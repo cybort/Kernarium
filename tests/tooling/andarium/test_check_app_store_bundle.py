@@ -662,7 +662,18 @@ def as_macos_bundle(app: Path) -> Path:
     shutil.move(app / "Info.plist", contents)
     for item in sorted(path for path in app.iterdir() if path.name != "Contents"):
         shutil.move(item, contents / "Resources")
+    frameworks = contents / "Resources" / "Frameworks"
+    if frameworks.is_dir():
+        frameworks.rename(contents / "Frameworks")
     return app
+
+
+def bundle_sites(app: Path) -> tuple[Path, Path]:
+    """A fixture's Info.plist and its resource directory: both at the root in the
+    iOS layout, under `Contents` and `Contents/Resources` in the macOS one."""
+    if (app / "Contents" / "Info.plist").is_file():
+        return app / "Contents" / "Info.plist", app / "Contents" / "Resources"
+    return app / "Info.plist", app
 
 
 # The notes file of each track: the App Store configuration bundles the first, every other
@@ -782,7 +793,8 @@ def make_app(
     if follow_x_tables:
         write_follow_x_tables(app)
     wanted = {asset for key, asset in CATALOG_ASSETS.items() if key in info}
-    primary = info.get("CFBundleIcons", {}).get("CFBundlePrimaryIcon", {}).get("CFBundleIconName")
+    primary = (info.get("CFBundleIcons", {}).get("CFBundlePrimaryIcon", {}).get("CFBundleIconName")
+               or info.get("CFBundleIconName"))
     for asset, present in {**(assets or {}), **({} if follow_x_logo is None else {"XLogo": follow_x_logo})}.items():
         (wanted.add if present else wanted.discard)(asset)
     # The catalog is a compiled one with the application's icon in it (`assets` can leave it out), and
@@ -2240,14 +2252,20 @@ def main() -> int:
         if have == want:
             return
         iconic[app] = want
+        plist, resources = bundle_sites(app)
         try:
-            with (app / "Info.plist").open("rb") as handle:
+            with plist.open("rb") as handle:
                 info = plistlib.load(handle)
         except (OSError, plistlib.InvalidFileException, ValueError):
             return
-        info.update(icon_info(want))
-        (app / "Info.plist").write_bytes(plistlib.dumps(info))
-        catalog = app / "Assets.car"
+        if resources == app:
+            info.update(icon_info(want))
+        else:
+            # A macOS build names its icon with CFBundleIconName and renders no icon block.
+            info["CFBundleIconName"] = want
+            info["CFBundleIconFile"] = want
+        plist.write_bytes(plistlib.dumps(info))
+        catalog = resources / "Assets.car"
         if catalog.exists():
             data, old = catalog.read_bytes(), CATALOGS[have].read_bytes()
             if data.startswith(old):
@@ -2266,11 +2284,12 @@ def main() -> int:
             configuration = arguments[arguments.index("--configuration") + 1] if "--configuration" in arguments \
                 else "AppStore"
             wanted = APP_STORE_NOTES if configuration == "AppStore" else BETA_NOTES
+            directory = bundle_sites(app)[1]
             # A fixture that runs under two configurations gets the track of each in turn.
             if injected.get(app, wanted) != wanted:
-                (app / injected.pop(app)).unlink()
-            if not (app / APP_STORE_NOTES).exists() and not (app / BETA_NOTES).exists():
-                (app / wanted).write_text("[]", encoding="utf-8")
+                (directory / injected.pop(app)).unlink()
+            if not (directory / APP_STORE_NOTES).exists() and not (directory / BETA_NOTES).exists():
+                (directory / wanted).write_text("[]", encoding="utf-8")
                 injected[app] = wanted
         result = checkers.run([*arguments, str(app)])
         label = app.parent.name
@@ -2309,6 +2328,25 @@ def main() -> int:
         check(make_app(root, "ready", clean, app_info(), framework=clean),
               passes=True, expect="ready for the App Store")
         check(make_app(root, "guest-section", clean, app_info(), framework=carrier), passes=True)
+
+        # A macOS product passes the same check in its Contents layout: Xcode renders no iOS device
+        # key and no icon block, names the icon with CFBundleIconName, and says the deployment
+        # target with LSMinimumSystemVersion.
+        mac_info: dict[str, object] = {
+            "UIRequiredDeviceCapabilities": None, "UIDeviceFamily": None, "MinimumOSVersion": None,
+            "CFBundleIcons": None, "CFBundleIcons~ipad": None,
+            "LSMinimumSystemVersion": "27.0", "CFBundleIconName": "DuskJade", "CFBundleIconFile": "DuskJade",
+        }
+        mac_ready = as_macos_bundle(make_app(root, "ready-macos", clean, app_info(**mac_info), framework=clean))
+        check(mac_ready, passes=True, expect="ready for the App Store")
+        for name, key in (("macos-no-icon", "CFBundleIconName"), ("macos-no-minimum", "LSMinimumSystemVersion")):
+            product = as_macos_bundle(make_app(root, name, clean, app_info(**mac_info), framework=clean))
+            plist = product / "Contents" / "Info.plist"
+            info = plistlib.loads(plist.read_bytes())
+            del info[key]
+            plist.write_bytes(plistlib.dumps(info))
+            check(product, passes=False, expect=f"{key} names no icon as the app icon"
+                  if key == "CFBundleIconName" else f"{key} must be a non-empty string")
 
         # Localized text: the JIT table and any text that names JIT or StikDebug are for the other configurations.
         def localized(name: str, tables: dict[str, dict]) -> Path:
