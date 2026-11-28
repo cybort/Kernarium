@@ -7,6 +7,8 @@ release build that embeds one older than the inputs on its commit ships
 without that change (AGENTS.md, "Release builds"). The check compares the
 checkout it runs in, a Git work tree, with the accepted descriptors and with
 what is staged and packaged; it reads no kernel checkout and runs no build.
+A packaged application bundle is read in the iOS layout or in the macOS one
+below its Contents folder.
 
 Android release (--android-release):
   - the staged system (.build/andarium-system) and, with --app, the packaged
@@ -28,7 +30,9 @@ Kernel bundle (--kernel android|arm64|x86_64):
   - the tracked final tree of the line (UML_KERNEL_FINAL_TREE) equals the one
     the accepted descriptor records, which is every patch of the series;
   - with --app, the kernel in the packaged runtime framework is the kernel the
-    descriptor names (the release in its Linux banner), its banner names the
+    descriptor names (the release in its Linux banner, up to the replay
+    commit's short hash, which names a replay rather than the kernel), its
+    banner names the
     neutral build user and host kernarium@kernarium, and its embedded
     configuration (CONFIG_IKCONFIG) holds every symbol the tracked fragments
     request, as the build's own check does. The bundle manifest records no
@@ -93,6 +97,7 @@ HERE = Path(__file__).resolve().parents[1]
 for _tools in ("kernel/common/artifacts", "android/lineage-24/tools", "tools/aot"):
     sys.path.insert(0, str(HERE / _tools))
 import contract_checks  # noqa: E402
+import kernel_artifact  # noqa: E402
 import release_artifact  # noqa: E402
 import release_inputs  # noqa: E402
 
@@ -118,6 +123,26 @@ ELF_SECTION = ("__TEXT", "__uml_elf")
 NEUTRAL_BUILDER = "kernarium@kernarium"
 HISTORY_LIMIT = 400
 SHOWN_COMMITS = 10
+
+
+def bundle_root(bundle: Path) -> Path:
+    """The directory that holds one application bundle's executable,
+    frameworks and resources: the bundle itself in the iOS layout, its
+    Contents in the macOS one."""
+    contents = bundle / "Contents"
+    return contents if (contents / "Info.plist").is_file() else bundle
+
+
+def packaged_frameworks(bundle: Path) -> Path:
+    """Where one application bundle holds its embedded frameworks."""
+    return bundle_root(bundle) / "Frameworks"
+
+
+def packaged_system(bundle: Path) -> Path:
+    """Where one application bundle holds the packaged system: beside the
+    executable in the iOS layout, below Resources in the macOS one."""
+    base = bundle_root(bundle)
+    return base / "Resources" / PACKAGED_SYSTEM if base != bundle else base / PACKAGED_SYSTEM
 
 MAINLINE = "kernel/mainline-6.18"
 SHARED_CONFIG = "kernel/common/config/darwin-uml.fragment"
@@ -472,7 +497,7 @@ def check_android(repo, report, staged_root, app):
     if staged_manifest is not None and expected is not None:
         check_staged_disk(report, staged, f"the staged system ({label})", expected)
     if app is not None:
-        packaged = app / PACKAGED_SYSTEM
+        packaged = packaged_system(app)
         packaged_manifest = check_staged_system(
             report, release_id, descriptor, packaged, f"the packaged system ({label})")
         if (
@@ -532,7 +557,7 @@ def check_blob_release(report, app, blob):
     application that silently runs without it."""
     try:
         _, _, named = release_artifact.parse_blob_header(blob[:release_artifact.BLOB_HEADER_BYTES])
-        booted = release_artifact.release_identity(app / PACKAGED_SYSTEM)
+        booted = release_artifact.release_identity(packaged_system(app))
     except release_artifact.ArtifactError as error:
         report.error("the packaged AOT blob cannot be compared with the packaged system", str(error))
         return
@@ -555,7 +580,7 @@ def check_aot(repo, report, app):
         except release_artifact.ArtifactError as error:
             report.error("the accepted AOT descriptor is unreadable", str(error))
             return
-    framework = app / PACKAGED_AOT if app is not None else None
+    framework = packaged_frameworks(app) / f"{AOT_NAME}.framework" / AOT_NAME if app is not None else None
     packaged = framework is not None and framework.exists()
     if app is not None and not packaged:
         # A runtime that links the component needs it to launch, whatever the
@@ -801,7 +826,7 @@ def runtimes_requiring(app, framework_name):
     `<framework_name>.framework/<framework_name>`, and those that cannot be
     read as (name, reason))."""
     wanted = f"/{framework_name}.framework/{framework_name}"
-    frameworks = app / "Frameworks"
+    frameworks = packaged_frameworks(app)
     found, unreadable = [], []
     if not frameworks.is_dir():
         return found, unreadable
@@ -893,7 +918,7 @@ def check_kernel(repo, report, name, app):
 
     if app is None or "framework" not in kernel:
         return
-    framework = app / "Frameworks" / f"{kernel['framework']}.framework" / kernel["framework"]
+    framework = packaged_frameworks(app) / f"{kernel['framework']}.framework" / kernel["framework"]
     if not framework.is_file():
         report.error(f"the application embeds no {kernel['framework']} for {label}", str(framework))
         return
@@ -902,7 +927,7 @@ def check_kernel(repo, report, name, app):
         report.error(f"{kernel['framework']} carries no {ELF_SECTION[1]} kernel image", str(framework))
         return
     releases = kernel_banner_releases(image)
-    if releases != [accepted_release]:
+    if len(releases) != 1 or not kernel_artifact._releases_match(accepted_release, releases[0]):
         report.error(
             f"the kernel in {kernel['framework']} is not the one {label} accepts",
             f"packaged: {', '.join(releases) or 'no Linux banner'}; accepted: {accepted_release}; "

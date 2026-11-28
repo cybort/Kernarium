@@ -137,6 +137,17 @@ def kernel_image(
     )
 
 
+def as_macos_bundle(bundle: Path) -> Path:
+    """Move a packaged iOS-layout application into the macOS Contents layout."""
+    contents = bundle / "Contents"
+    contents.mkdir()
+    (contents / "Info.plist").write_text("<plist><dict></dict></plist>\n", encoding="utf-8")
+    (bundle / "Frameworks").rename(contents / "Frameworks")
+    (contents / "Resources").mkdir()
+    (bundle / "andarium-system").rename(contents / "Resources" / "andarium-system")
+    return bundle
+
+
 class Fixture:
     """A repository at a commit whose artifacts are current, with a staged system and an app."""
 
@@ -271,6 +282,12 @@ class CheckTests(unittest.TestCase):
         self.passes(result)
         self.assertIn("input paths are the ones on this commit", result.stdout)
         self.passes(self.fixture.run(app=False))
+
+    def test_the_macos_bundle_layout_is_read_too(self) -> None:
+        as_macos_bundle(self.fixture.app)
+        self.passes(self.fixture.run())
+        (self.fixture.app / "Contents/Frameworks" / f"{FRAMEWORK}.framework" / FRAMEWORK).unlink()
+        self.fails(self.fixture.run(), "the application embeds no KRuntime_Android_6_18_4K")
 
     def test_runs_on_the_system_python(self) -> None:
         # Xcode's PATH reaches /usr/bin/python3 first, which is older than the tools.
@@ -578,6 +595,13 @@ class CheckTests(unittest.TestCase):
         self.fails(
             self.fixture.run(decision=f"{RELEASE_ID} {KERNEL_ID}"),
             "6.18.98-gdeadbeef0000", KERNEL_RELEASE, "package the frameworks")
+
+    def test_a_packaged_kernel_of_another_replay_of_the_same_release_passes(self) -> None:
+        # The replay commit's short hash names a replay, not the kernel: a
+        # packaged banner that differs from the descriptor only there is the
+        # accepted kernel.
+        self.fixture.app = self.fixture.package(release="6.18.99-gcafe00001111")
+        self.passes(self.fixture.run())
 
     def test_a_packaged_kernel_built_as_another_user_or_host_fails_whatever_the_decision(self) -> None:
         # The build user and host are personal values: the verdict says that
