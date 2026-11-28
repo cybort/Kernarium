@@ -1,17 +1,20 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Check the privacy manifests and Info.plist files of built iOS bundles.
+"""Check the privacy manifests and Info.plist files of built iOS and macOS bundles.
 
 Each path is an application, a framework, an XCFramework or a directory
-holding them. For every .app and .framework found, the check fails when:
+holding them. For every .app and .framework found, in the flat iOS layout,
+the macOS `Contents` layout, or a versioned macOS framework, the check fails
+when:
 
   - the bundle has no PrivacyInfo.xcprivacy, or the manifest tracks, names
     tracking domains or declares collected data (this project collects
     nothing), or declares a category or reason code Apple does not define;
   - its executable uses a required-reason API whose category the manifest
     does not declare;
-  - its Info.plist leaves an identity or version key empty, or has no
-    MinimumOSVersion.
+  - its Info.plist leaves an identity or version key empty, or names no
+    minimum system version (MinimumOSVersion, or LSMinimumSystemVersion in a
+    macOS bundle).
 
 An API is found from the executable's undefined symbols (C functions,
 Objective-C constants and classes, Swift overlay accessors) and from the
@@ -242,9 +245,22 @@ def manifest_problems(manifest: dict) -> tuple[list[str], set[str]]:
     return found, declared
 
 
+def first_file(bundle: Path, relatives: tuple[str, ...]) -> Path:
+    """The first of `relatives` that `bundle` holds: one bundle keeps its
+    Info.plist, manifest and executable at its root (iOS), under Contents and
+    Contents/MacOS (a macOS application) or under Versions/Current (a versioned
+    macOS framework, whose top-level entry is a symlink that resolves there)."""
+    for relative in relatives:
+        site = bundle / relative
+        if site.is_file():
+            return site
+    return bundle / relatives[0]
+
+
 def bundle_problems(bundle: Path, nm: list[str]) -> list[str]:
     found = []
-    info = load_plist(bundle / "Info.plist")
+    info = load_plist(first_file(bundle, ("Info.plist", "Contents/Info.plist",
+                                          "Versions/Current/Resources/Info.plist")))
     if info is None:
         return [f"{bundle}: has no readable Info.plist"]
     for key in IDENTITY_KEYS:
@@ -257,9 +273,12 @@ def bundle_problems(bundle: Path, nm: list[str]) -> list[str]:
                 f"{bundle}: Info.plist {key} is {value!r}, not a dotted number")
     minimum = info.get("MinimumOSVersion")
     if not isinstance(minimum, str) or not VERSION.match(minimum):
+        minimum = info.get("LSMinimumSystemVersion")
+    if not isinstance(minimum, str) or not VERSION.match(minimum):
         found.append(f"{bundle}: Info.plist MinimumOSVersion is {minimum!r}")
 
-    manifest = load_plist(bundle / MANIFEST)
+    manifest = load_plist(first_file(bundle, (MANIFEST, f"Contents/Resources/{MANIFEST}",
+                                              f"Versions/Current/Resources/{MANIFEST}")))
     declared: set[str] = set()
     if manifest is None:
         found.append(f"{bundle}: has no readable {MANIFEST}")
@@ -267,7 +286,9 @@ def bundle_problems(bundle: Path, nm: list[str]) -> list[str]:
         problems, declared = manifest_problems(manifest)
         found.extend(f"{bundle}: {MANIFEST}: {problem}" for problem in problems)
 
-    executable = bundle / str(info.get("CFBundleExecutable", ""))
+    name = str(info.get("CFBundleExecutable", ""))
+    executable = first_file(bundle, (name, f"Contents/MacOS/{name}",
+                                     f"Versions/Current/{name}"))
     if not executable.is_file():
         found.append(f"{bundle}: executable {executable.name!r} is missing")
         return found

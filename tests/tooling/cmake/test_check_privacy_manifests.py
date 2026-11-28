@@ -216,6 +216,37 @@ def main() -> int:
         (app / "Frameworks" / "Fixture.framework" / "PrivacyInfo.xcprivacy").unlink()
         check(app, passes=False, expect="PrivacyInfo.xcprivacy")
 
+        # A macOS product: the application under Contents, the framework versioned under
+        # Versions, its Info.plist and manifest in Versions/Current/Resources and its
+        # binary reached through the top-level symlink; its deployment target is
+        # LSMinimumSystemVersion.
+        mac_info = info(MinimumOSVersion=None, LSMinimumSystemVersion="27.0")
+        versioned = root / "macos-framework" / "Fixture.framework" / "Versions" / "A"
+        (versioned / "Resources").mkdir(parents=True)
+        shutil.copyfile(libraries["stat"], versioned / "Fixture")
+        (versioned / "Resources" / "Info.plist").write_bytes(plistlib.dumps(mac_info))
+        (versioned / "Resources" / "PrivacyInfo.xcprivacy").write_bytes(plistlib.dumps(manifest(file_time)))
+        framework = versioned.parent.parent
+        (framework / "Versions" / "Current").symlink_to("A")
+        (framework / "Fixture").symlink_to("Versions/Current/Fixture")
+        check(framework, passes=True)
+        (versioned / "Resources" / "PrivacyInfo.xcprivacy").unlink()
+        check(framework, passes=False, expect="PrivacyInfo.xcprivacy")
+
+        mac_app = root / "macos-app" / "Fixture.app"
+        (mac_app / "Contents" / "MacOS").mkdir(parents=True)
+        (mac_app / "Contents" / "Resources").mkdir()
+        shutil.copyfile(libraries["clean"], mac_app / "Contents" / "MacOS" / "Fixture")
+        (mac_app / "Contents" / "Info.plist").write_bytes(
+            plistlib.dumps(info(MinimumOSVersion=None, LSMinimumSystemVersion="27.0",
+                                CFBundlePackageType="APPL")))
+        (mac_app / "Contents" / "Resources" / "PrivacyInfo.xcprivacy").write_bytes(
+            plistlib.dumps(manifest()))
+        check(mac_app, passes=True, expect="checked 1 bundle")
+        (mac_app / "Contents" / "Info.plist").write_bytes(
+            plistlib.dumps(info(MinimumOSVersion=None, CFBundlePackageType="APPL")))
+        check(mac_app, passes=False, expect="MinimumOSVersion")
+
         # A path that does not exist, and one holding no bundle, fail.
         missing = run([sys.executable, "-B", str(options.checker), str(root / "absent")])
         if missing.returncode == 0:
