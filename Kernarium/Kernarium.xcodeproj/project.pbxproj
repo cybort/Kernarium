@@ -67,6 +67,7 @@
 		A10000000000000000000019 /* KosmicKrisp.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = KosmicKrisp.xcframework; path = "../.build/kernarium-xcframeworks/KosmicKrisp.xcframework"; sourceTree = SOURCE_ROOT; };
 		A1000000000000000000001A /* HostBattery.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = HostBattery.xcframework; path = "../.build/kernarium-xcframeworks/HostBattery.xcframework"; sourceTree = SOURCE_ROOT; };
 		A1000000000000000000001B /* HostVideoEncoder.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = HostVideoEncoder.xcframework; path = "../.build/kernarium-xcframeworks/HostVideoEncoder.xcframework"; sourceTree = SOURCE_ROOT; };
+		A1000000000000000000001C /* KRuntime_x86_64_6_18_4K.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = KRuntime_x86_64_6_18_4K.xcframework; path = "../.build/kernarium-xcframeworks/KRuntime_x86_64_6_18_4K.xcframework"; sourceTree = SOURCE_ROOT; };
 		C30000000000000000000001 /* KernariumAutomation.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = KernariumAutomation.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		D40000000000000000000010 /* Signing.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Signing.xcconfig; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -175,6 +176,7 @@
 				A10000000000000000000019 /* KosmicKrisp.xcframework */,
 				A1000000000000000000001A /* HostBattery.xcframework */,
 				A1000000000000000000001B /* HostVideoEncoder.xcframework */,
+				A1000000000000000000001C /* KRuntime_x86_64_6_18_4K.xcframework */,
 			);
 			name = Frameworks;
 			sourceTree = "<group>";
@@ -201,6 +203,7 @@
 				8AF5E8CD302C966200B19616 /* Resources */,
 				A10000000000000000000020 /* Embed Frameworks */,
 				A10000000000000000000040 /* Embed KosmicKrisp (device only) */,
+				A10000000000000000000042 /* Embed Linux x86-64 runtime (macOS only) */,
 			);
 			buildRules = (
 			);
@@ -413,6 +416,25 @@
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
 			shellScript = "/usr/bin/env python3 -B \"$SRCROOT/../scripts/check-run-location.py\"\n";
+		};
+		A10000000000000000000042 /* Embed Linux x86-64 runtime (macOS only) */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Embed Linux x86-64 runtime (macOS only)";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "\"$SRCROOT/scripts/embed-macos-framework.sh\" --optional \"$SRCROOT/../.build/kernarium-xcframeworks/KRuntime_x86_64_6_18_4K.xcframework\"\n";
 		};
 /* End PBXShellScriptBuildPhase section */
 
