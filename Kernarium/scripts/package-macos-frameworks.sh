@@ -107,6 +107,34 @@ cleanup()
 }
 trap cleanup EXIT HUP INT TERM
 
+# The App Store requires every embedded framework to carry a privacy manifest
+# naming its required-reason APIs. The runtime reaches stat, fstat and lstat
+# (file times) and mach_absolute_time (the boot clock); Mesa adds statvfs (the
+# free space it checks before writing). Declaring more than a slice uses is
+# allowed, so all packaged frameworks share one manifest.
+write_privacy_manifest()
+{
+	[ -d "$1" ] || return 0
+	"$PYTHON" - "$1/PrivacyInfo.xcprivacy" <<'PY'
+import plistlib, sys
+manifest = {
+    "NSPrivacyTracking": False,
+    "NSPrivacyTrackingDomains": [],
+    "NSPrivacyCollectedDataTypes": [],
+    "NSPrivacyAccessedAPITypes": [
+        {"NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategoryFileTimestamp",
+         "NSPrivacyAccessedAPITypeReasons": ["C617.1"]},
+        {"NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategorySystemBootTime",
+         "NSPrivacyAccessedAPITypeReasons": ["35F9.1"]},
+        {"NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategoryDiskSpace",
+         "NSPrivacyAccessedAPITypeReasons": ["85F4.1", "E174.1"]},
+    ],
+}
+with open(sys.argv[1], "wb") as handle:
+    plistlib.dump(manifest, handle)
+PY
+}
+
 create_macos_xcframework()
 {
 	name=$1
@@ -142,15 +170,19 @@ deep_macos_framework()
 	ln -s A "$dest/Versions/Current"
 	ln -s "Versions/Current/$name" "$dest/$name"
 	ln -s Versions/Current/Resources "$dest/Resources"
+	write_privacy_manifest "$dest/Versions/A/Resources"
 	printf '%s\n' "$dest"
 }
 
 if [ "$RUNTIMES" = all ]; then
+	write_privacy_manifest "$MACOS_RUNTIME_4K/Versions/A/Resources"
 	create_macos_xcframework "$RUNTIME_4K" "$MACOS_RUNTIME_4K" "$MACOS_RUNTIME_4K.dSYM"
 	if [ "$INCLUDE_X86_64" -eq 1 ]; then
+		write_privacy_manifest "$MACOS_RUNTIME_X86_64/Versions/A/Resources"
 		create_macos_xcframework "$RUNTIME_X86_64_4K" "$MACOS_RUNTIME_X86_64" "$MACOS_RUNTIME_X86_64.dSYM"
 	fi
 fi
+write_privacy_manifest "$MACOS_RUNTIME_ANDROID/Versions/A/Resources"
 create_macos_xcframework "$RUNTIME_ANDROID_4K" "$MACOS_RUNTIME_ANDROID" "$MACOS_RUNTIME_ANDROID.dSYM"
 
 for framework in $GPU_FRAMEWORKS; do
