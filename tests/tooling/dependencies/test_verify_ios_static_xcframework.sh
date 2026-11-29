@@ -30,6 +30,7 @@ slice_binary()
 	ios-arm64) sdk=iphoneos target=arm64-apple-ios27.0 ;;
 	ios-arm64-simulator) sdk=iphonesimulator
 		target=arm64-apple-ios27.0-simulator ;;
+	macos-arm64) sdk=macosx target=arm64-apple-macos27.0 ;;
 	esac
 	target=${4:-$target}
 	object="$TEST_ROOT/object-$$.o"
@@ -39,7 +40,7 @@ slice_binary()
 }
 
 # make_prefix PREFIX FRAMEWORK CONTRACT SOURCE HEADER...: an XCFramework prefix
-# that passes verification, with a device and a Simulator slice.
+# that passes verification, with a device, a Simulator and a macOS slice.
 make_prefix()
 {
 	prefix=$1
@@ -50,7 +51,7 @@ make_prefix()
 	xcframework="$prefix/$framework.xcframework"
 	mkdir -p "$xcframework" "$prefix/share/uml-dependencies"
 	printf '%s\n' fixture >"$xcframework/Info.plist"
-	for slice in ios-arm64 ios-arm64-simulator; do
+	for slice in ios-arm64 ios-arm64-simulator macos-arm64; do
 		bundle="$xcframework/$slice/$framework.framework"
 		mkdir -p "$bundle/Headers" "$bundle/Modules"
 		slice_binary "$bundle/$framework" "$slice" "$source"
