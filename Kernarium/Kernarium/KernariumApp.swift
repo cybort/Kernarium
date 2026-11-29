@@ -30,8 +30,16 @@ struct KernariumApp: App {
     }
 
     var body: some Scene {
+        #if os(macOS)
+        Window("Kernarium", id: "main") {
+            ContentView()
+                .frame(minWidth: 640, minHeight: 480)
+        }
+        .defaultSize(width: 1280, height: 800)
+        #else
         WindowGroup {
             ContentView()
         }
+        #endif
     }
 }

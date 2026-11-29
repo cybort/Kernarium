@@ -884,6 +884,13 @@ final class GuestDisplayViewController: NSViewController {
             ) { [weak self] _ in
                 MainActor.assumeIsolated { self?.metalView.finishHostResize() }
             },
+            center.addObserver(
+                forName: NSWindow.didChangeBackingPropertiesNotification,
+                object: window,
+                queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated { self?.metalView.reportLayout() }
+            },
         ]
     }
 
@@ -1071,6 +1078,8 @@ class GuestMetalView: MTKView {
     func setKeyboardVisible(_ visible: Bool) {
         if visible {
             window?.makeFirstResponder(self)
+        } else if window?.firstResponder === self {
+            window?.makeFirstResponder(nil)
         }
     }
 

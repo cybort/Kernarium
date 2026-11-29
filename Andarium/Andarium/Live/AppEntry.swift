@@ -157,7 +157,9 @@ struct AppEntry {
         model.followsDeviceOrientation = launch.followsDeviceOrientation
             ?? (UIDevice.current.userInterfaceIdiom == .phone)
         #elseif os(macOS)
-        model.followsDeviceOrientation = launch.followsDeviceOrientation ?? false
+        let followsOrientation = launch.followsDeviceOrientation ?? false
+        model.followsDeviceOrientation = followsOrientation
+        model.hostDrivesGuestRotation = !followsOrientation
         #endif
         #if !APP_STORE && !targetEnvironment(simulator)
         // A development build on a device can run the guest on the JIT engine

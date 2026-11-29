@@ -10,6 +10,22 @@ import Foundation
 /// the runtime makes with it. An App Store build compiles this file out and
 /// has no JIT.
 enum JitDebugger {
+    #if os(macOS)
+    /// Native macOS maps executable JIT pages directly via MAP_JIT with the
+    /// allow-jit entitlement, so no external debugger is required.
+    static var serves: Bool { true }
+
+    static func attached() -> Bool { true }
+
+    static func prepare(wanted: Bool, shape: JitShape, flavor: UInt32) async -> JitAnswer {
+        guard wanted else { return .disabled }
+        return await Task.detached(priority: .userInitiated) { () -> JitAnswer in
+            guard kernarium_runtime_loader_select(flavor) == 0 else { return .unsupported }
+            return JitAnswer(runtimeValue: kernarium_runtime_loader_prepare_jit(
+                1, UInt32(shape.memoryMiB), UInt32(shape.processorCount)))
+        }.value
+    }
+    #else
     /// Whether an attached debugger is one that serves the request. Release
     /// builds run from StikDebug, whose script serves it. Under Xcode a Debug
     /// build is attached to lldb, which would stop at the request instead of
@@ -46,6 +62,7 @@ enum JitDebugger {
                 wanted ? 1 : 0, UInt32(shape.memoryMiB), UInt32(shape.processorCount)))
         }.value
     }
+    #endif
 }
 
 #endif

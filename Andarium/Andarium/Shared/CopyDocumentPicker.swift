@@ -174,16 +174,26 @@ struct CopyDocumentPicker: NSViewRepresentable {
                 self?.presenting = false
                 owner.isPresented = false
                 guard response == .OK, !panel.urls.isEmpty else { return }
+                let staging = FileManager.default.temporaryDirectory
+                    .appendingPathComponent("andarium-pick-\(UUID().uuidString)", isDirectory: true)
+                defer { try? FileManager.default.removeItem(at: staging) }
                 do {
+                    try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
                     let folder = try PickedFolder(in: PickedFolder.directory)
-                    var copied: [URL] = []
-                    for source in panel.urls {
-                        let target = FileManager.default.temporaryDirectory
-                            .appendingPathComponent(UUID().uuidString + "-" + source.lastPathComponent)
-                        try FileManager.default.copyItem(at: source, to: target)
-                        copied.append(try folder.adopt(target))
+                    do {
+                        var copied: [URL] = []
+                        for (index, source) in panel.urls.enumerated() {
+                            let itemDir = staging.appendingPathComponent("\(index)", isDirectory: true)
+                            try FileManager.default.createDirectory(at: itemDir, withIntermediateDirectories: true)
+                            let target = itemDir.appendingPathComponent(source.lastPathComponent)
+                            try FileManager.default.copyItem(at: source, to: target)
+                            copied.append(try folder.adopt(target))
+                        }
+                        owner.onCompletion(.success(PickedCopies(urls: copied, folder: folder)))
+                    } catch {
+                        folder.discard()
+                        throw error
                     }
-                    owner.onCompletion(.success(PickedCopies(urls: copied, folder: folder)))
                 } catch {
                     owner.onCompletion(.failure(PickedFileFailure.notTaken))
                 }

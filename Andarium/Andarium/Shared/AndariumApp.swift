@@ -38,7 +38,7 @@ struct AndariumApp: App {
 
     var body: some Scene {
         let process = AndariumProcess.shared
-        WindowGroup {
+        Window("Andarium", id: "main") {
             RootView(entry: process.entry)
                 .environment(process.model)
                 .frame(minWidth: 640, minHeight: 480)
@@ -57,6 +57,9 @@ final class AndariumProcess {
 
     let entry: AppEntry
     let model: AppModel
+    #if os(macOS)
+    private let pointerLockWatcher: MacPointerLockWatcher
+    #endif
 
     private init() {
         entry = AppEntry.fromArguments()
@@ -71,6 +74,9 @@ final class AndariumProcess {
         SendFeedbackStaging().sweep()
         #endif
         model = entry.makeModel()
+        #if os(macOS)
+        pointerLockWatcher = MacPointerLockWatcher(model: model)
+        #endif
         // An App Intent that runs in this process hands its request to this model.
         AndroidAppsHub.shared.attach(model)
         // The tiles under Andarium in Shortcuts come from the cache, which
@@ -264,6 +270,9 @@ extension LegacyInstallAlert {
     /// stands and no alert is up, the alert is withdrawn and offered again. An
     /// alert that is up, whoever's it is, is left alone: UIKit shows ours after it.
     fileprivate func presentUntilShown() async {
+        #if os(macOS)
+        return
+        #else
         // The question's own life bounds the loop: its id is the task's, so an
         // answer, the overlay's Cancel or the guest ending cancels the task.
         defer { withdrawn = false }
@@ -276,6 +285,7 @@ extension LegacyInstallAlert {
             withdrawn = false
         }
         await takeDownAlertOfGoneQuestion()
+        #endif
     }
 
     /// The question is gone and its alert goes with it. SwiftUI takes the alert down when its
@@ -318,7 +328,9 @@ enum PresentedAlert {
     /// Whether a UIKit alert is the topmost presentation of any window now.
     static var isUp: Bool { top != nil }
     #elseif os(macOS)
-    static var isUp: Bool { false }
+    static var isUp: Bool {
+        NSApp?.windows.contains { $0.attachedSheet != nil } ?? false
+    }
     #endif
 }
 

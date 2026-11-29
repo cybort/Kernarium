@@ -313,4 +313,60 @@ private final class PointerLockWatcher {
         model.driver?.pointerLockDidChange(locked)
     }
 }
+#elseif os(macOS)
+import AppKit
+import CoreGraphics
+
+/// Locks and unlocks the macOS cursor when an Android application captures the
+/// pointer (`model.pointerLockWanted`), and releases the lock whenever the
+/// application resigns active.
+@MainActor
+final class MacPointerLockWatcher {
+    private let model: AppModel
+    private var locked = false
+    nonisolated(unsafe) private var resignObserver: NSObjectProtocol?
+
+    init(model: AppModel) {
+        self.model = model
+        resignObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.willResignActiveNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.setLocked(false) }
+        }
+        observe()
+        sync()
+    }
+
+    deinit {
+        if let resignObserver { NotificationCenter.default.removeObserver(resignObserver) }
+    }
+
+    private func observe() {
+        withObservationTracking {
+            _ = model.pointerLockWanted
+        } onChange: { [weak self] in
+            Task { @MainActor [weak self] in
+                self?.observe()
+                self?.sync()
+            }
+        }
+    }
+
+    private func sync() {
+        let want = model.pointerLockWanted && (NSApp?.isActive ?? false)
+        setLocked(want)
+    }
+
+    private func setLocked(_ next: Bool) {
+        guard locked != next else { return }
+        locked = next
+        CGAssociateMouseAndMouseCursorPosition(next ? 0 : 1)
+        if next {
+            NSCursor.hide()
+        } else {
+            NSCursor.unhide()
+        }
+        model.driver?.pointerLockDidChange(next)
+    }
+}
 #endif

@@ -54,6 +54,7 @@ NAME=$(basename -- "$XCFRAMEWORK" .xcframework)
 
 case "${PLATFORM_NAME:-}" in
 iphoneos) SLICE_NAME=ios-arm64 ;;
+macosx) SLICE_NAME=macos-arm64 ;;
 iphonesimulator)
 	if [ "$OPTIONAL" -eq 0 ]; then
 		printf '%s\n' "$NAME is a device-only framework: not embedded for $PLATFORM_NAME"
