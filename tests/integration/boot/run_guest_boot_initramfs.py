@@ -27,6 +27,8 @@ from __future__ import annotations
 __import__("sys").dont_write_bytecode = True
 
 import argparse
+import gzip
+import io
 import os
 import pathlib
 import subprocess
@@ -351,6 +353,18 @@ def run(arguments: argparse.Namespace) -> None:
             timeout=60,
         )
         base_bytes = base.read_bytes()
+        if len(base_bytes) % 4 == 0:
+            payload = gzip.decompress(base_bytes)
+            for filename in ("", "a", "ab", "abc"):
+                buffer = io.BytesIO()
+                with gzip.GzipFile(
+                    filename=filename, mode="wb", fileobj=buffer, mtime=0
+                ) as handle:
+                    handle.write(payload)
+                candidate = buffer.getvalue()
+                if len(candidate) % 4 != 0:
+                    base_bytes = candidate
+                    break
         require(
             len(base_bytes) % 4 != 0,
             "the base archive is already four-byte aligned, so an unpadded "
