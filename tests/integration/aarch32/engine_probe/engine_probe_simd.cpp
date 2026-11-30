@@ -193,8 +193,8 @@ void frame_handler(int, SigInfo *, UContext *context)
 
 u64 double_bits(u32 n)
 {
-	/* n in [2^20, 2^21): the bits of (double)n. */
-	return (0x413ULL << 52) | (static_cast<u64>(n - (1U << 20)) << 32);
+	/* n in [2^22, 2^23): the bits of (double)n. */
+	return (0x415ULL << 52) | (static_cast<u64>(n - (1U << 22)) << 30);
 }
 
 void alarm_handler(int, SigInfo *, UContext *context)
@@ -731,7 +731,11 @@ void group_simd()
 			long interval_seconds, interval_microseconds, value_seconds, value_microseconds;
 		} timer{0, 1000, 0, 1000};
 		sys(nr_setitimer, 0, addr(&timer), 0);
-		constexpr u32 count = 1500000;
+		/* The 1 ms interval only expires on the guest's 10 ms tick, and the
+		 * loop runs at JIT speed on the host, so the loop must stay
+		 * resident for well over three ticks to observe three signals.
+		 */
+		constexpr u32 count = 8000000;
 		u32 out[12] = {};
 		simd_set_fpscr(0);
 		simd_spin(count, out);
